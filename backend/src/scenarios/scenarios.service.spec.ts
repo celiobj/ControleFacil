@@ -24,10 +24,7 @@ describe("ScenariosService", () => {
       saleScenario: { create },
     } as any;
     const financial = {
-      calculatePropertyFinancials: jest.fn().mockResolvedValue({
-        totalInvested: 80_000,
-        capitalInvested: 80_000,
-      }),
+      forProperty: jest.fn().mockResolvedValue({ costTotal: 80_000 }),
     } as any;
     const service = new ScenariosService(prisma, financial);
 
@@ -43,5 +40,36 @@ describe("ScenariosService", () => {
     expect(scenario.netProfit?.toString()).toBe("13500");
     expect(scenario.roi?.toString()).toBe("16.875");
     expect(scenario.status).toBeUndefined();
+  });
+
+  it("replaces the previously selected projection when selecting a scenario", async () => {
+    const transaction = {
+      saleScenario: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn(({ data }) => Promise.resolve(data)),
+      },
+    };
+    const prisma = {
+      property: { findUnique: jest.fn().mockResolvedValue({ id: "property-1" }) },
+      $transaction: jest.fn((callback: (tx: any) => unknown) =>
+        callback(transaction),
+      ),
+    } as any;
+    const financial = {
+      forProperty: jest.fn().mockResolvedValue({ costTotal: 80_000 }),
+    } as any;
+    const service = new ScenariosService(prisma, financial);
+
+    await service.create("property-1", {
+      name: "Selecionado",
+      salePrice: 100_000,
+      status: "SELECTED",
+    });
+
+    expect(transaction.saleScenario.updateMany).toHaveBeenCalledWith({
+      where: { propertyId: "property-1", status: "SELECTED" },
+      data: { status: "ACTIVE" },
+    });
+    expect(transaction.saleScenario.create).toHaveBeenCalled();
   });
 });

@@ -157,13 +157,6 @@ enum RegularizationStatus {
   CONCLUIDA
   BLOQUEADA
 }
-enum RegularizationTaskStatus {
-  PENDING
-  IN_PROGRESS
-  COMPLETED
-  BLOCKED
-  CANCELLED
-}
 enum RegularizationTaskCategory {
   CAIXA
   CARTORIO
@@ -173,6 +166,13 @@ enum RegularizationTaskCategory {
   DOCUMENTACAO
   JURIDICO
   OUTROS
+}
+enum RegularizationTaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  BLOCKED
+  CANCELLED
 }
 enum PossessionStatus {
   NOT_TAKEN
@@ -231,6 +231,8 @@ model User {
   active       Boolean  @default(true)
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
+  checklistItems ChecklistItem[] @relation("ChecklistItemResponsibleUser")
+  regularizationTasks RegularizationTask[] @relation("RegularizationTaskResponsibleUser")
   events       PropertyEvent[]
   @@map("users")
 }
@@ -246,6 +248,11 @@ model Partner {
   notes     String?
   createdAt DateTime    @default(now()) @map("created_at")
   updatedAt DateTime    @updatedAt @map("updated_at")
+  auctionsAsAuctioneer Auction[] @relation("AuctionAuctioneerPartner")
+  auctionsAsBroker Auction[] @relation("AuctionBrokerPartner")
+  salesAsBuyer Sale[] @relation("SaleBuyerPartner")
+  expensesAsContractor Expense[] @relation("ExpenseContractorPartner")
+  renovationsAsSupplier Renovation[] @relation("RenovationSupplierPartner")
 
   @@index([type, name])
   @@map("partners")
@@ -327,13 +334,18 @@ model ChecklistItem {
   notes        String?
   sortOrder    Int                 @default(0) @map("sort_order")
   checklist    PropertyChecklist   @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  responsibleUserId String?        @map("responsible_user_id")
+  responsibleUser User?            @relation("ChecklistItemResponsibleUser", fields: [responsibleUserId], references: [id], onDelete: SetNull)
   @@index([checklistId, category, status])
+  @@index([responsibleUserId])
   @@map("checklist_items")
 }
 
 model Auction {
   id                String   @id @default(uuid())
   propertyId        String   @unique @map("property_id")
+  auctioneerPartnerId String? @map("auctioneer_partner_id")
+  brokerPartnerId    String? @map("broker_partner_id")
   auctioneer        String
   broker            String?
   portal            String?
@@ -345,6 +357,10 @@ model Auction {
   acquisitionDate   DateTime? @map("acquisition_date")
   notes             String?
   property          Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  auctioneerPartner Partner? @relation("AuctionAuctioneerPartner", fields: [auctioneerPartnerId], references: [id], onDelete: SetNull)
+  brokerPartner     Partner? @relation("AuctionBrokerPartner", fields: [brokerPartnerId], references: [id], onDelete: SetNull)
+  @@index([auctioneerPartnerId])
+  @@index([brokerPartnerId])
   @@map("auctions")
 }
 
@@ -355,6 +371,7 @@ model Expense {
   status      ExpenseStatus   @default(EFETIVADA)
   financialCategory FinancialCostCategory? @map("financial_category")
   renovationId String?         @map("renovation_id")
+  contractorPartnerId String?  @map("contractor_partner_id")
   description String
   amount      Decimal         @db.Decimal(14,2)
   date        DateTime
@@ -363,8 +380,10 @@ model Expense {
   notes       String?
   property    Property        @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   renovation  Renovation?     @relation(fields: [renovationId], references: [id], onDelete: SetNull)
+  contractorPartner Partner?  @relation("ExpenseContractorPartner", fields: [contractorPartnerId], references: [id], onDelete: SetNull)
   @@index([propertyId, category, date])
   @@index([renovationId, date])
+  @@index([contractorPartnerId])
   @@map("expenses")
 }
 
@@ -376,17 +395,21 @@ model Renovation {
   plannedAmount Decimal?         @map("planned_amount") @db.Decimal(14,2)
   contractedAmount Decimal?      @map("contracted_amount") @db.Decimal(14,2)
   actualAmount  Decimal?         @map("actual_amount") @db.Decimal(14,2)
+  supplierPartnerId String?      @map("supplier_partner_id")
   startDate     DateTime?        @map("start_date")
   endDate       DateTime?        @map("end_date")
   status        RenovationStatus @default(PLANEJADA)
   property      Property         @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  supplierPartner Partner?       @relation("RenovationSupplierPartner", fields: [supplierPartnerId], references: [id], onDelete: SetNull)
   expenses      Expense[]
+  @@index([supplierPartnerId])
   @@map("renovations")
 }
 
 model Sale {
   id          String   @id @default(uuid())
   propertyId  String   @unique @map("property_id")
+  buyerPartnerId String? @map("buyer_partner_id")
   buyer       String
   saleAmount  Decimal  @map("sale_amount") @db.Decimal(14,2)
   saleDate    DateTime @map("sale_date")
@@ -394,28 +417,30 @@ model Sale {
   taxes       Decimal  @default(0) @db.Decimal(14,2)
   notes       String?
   property    Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  buyerPartner Partner? @relation("SaleBuyerPartner", fields: [buyerPartnerId], references: [id], onDelete: SetNull)
+  @@index([buyerPartnerId])
   @@map("sales")
 }
 
 model Acquisition {
-  id                    String                    @id @default(uuid())
-  propertyId            String                    @unique @map("property_id")
-  purchasePrice         Decimal?                   @map("purchase_price") @db.Decimal(14,2)
-  auctioneerCommission  Decimal?                   @map("auctioneer_commission") @db.Decimal(14,2)
-  ownResourcesAmount    Decimal?                   @map("own_resources_amount") @db.Decimal(14,2)
-  fgtsAmount            Decimal?                   @map("fgts_amount") @db.Decimal(14,2)
-  financingAmount       Decimal?                   @map("financing_amount") @db.Decimal(14,2)
-  otherResourcesAmount  Decimal?                   @map("other_resources_amount") @db.Decimal(14,2)
-  purchaseDate          DateTime?                  @map("purchase_date")
-  acquisitionDate       DateTime?                  @map("acquisition_date")
-  paymentDate           DateTime?                  @map("payment_date")
-  paymentMethod         AcquisitionPaymentMethod?  @map("payment_method")
-  status                AcquisitionStatus          @default(PLANNED)
-  source                AcquisitionSource          @default(AUCTION)
-  notes                 String?
-  createdAt             DateTime                   @default(now()) @map("created_at")
-  updatedAt             DateTime                   @updatedAt @map("updated_at")
-  property              Property                   @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  id           String           @id @default(uuid())
+  propertyId   String           @unique @map("property_id")
+  purchasePrice Decimal?        @map("purchase_price") @db.Decimal(14,2)
+  auctioneerCommission Decimal?  @map("auctioneer_commission") @db.Decimal(14,2)
+  ownResourcesAmount Decimal?    @map("own_resources_amount") @db.Decimal(14,2)
+  fgtsAmount     Decimal?        @map("fgts_amount") @db.Decimal(14,2)
+  financingAmount Decimal?       @map("financing_amount") @db.Decimal(14,2)
+  otherResourcesAmount Decimal?  @map("other_resources_amount") @db.Decimal(14,2)
+  purchaseDate DateTime?        @map("purchase_date")
+  acquisitionDate DateTime?     @map("acquisition_date")
+  paymentDate DateTime?         @map("payment_date")
+  paymentMethod AcquisitionPaymentMethod? @map("payment_method")
+  status       AcquisitionStatus @default(PLANNED)
+  source       AcquisitionSource @default(AUCTION)
+  notes        String?
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+  property     Property         @relation(fields: [propertyId], references: [id], onDelete: Cascade)
 
   @@index([status, purchaseDate])
   @@map("acquisitions")
@@ -435,9 +460,9 @@ model PropertyDocument {
   issuedAt   DateTime?              @map("issued_at")
   expiresAt  DateTime?              @map("expires_at")
   notes      String?
-  uploadedAt DateTime               @default(now()) @map("uploaded_at")
   createdAt  DateTime               @default(now()) @map("created_at")
   updatedAt  DateTime               @updatedAt @map("updated_at")
+  uploadedAt DateTime               @default(now()) @map("uploaded_at")
   property   Property               @relation(fields: [propertyId], references: [id], onDelete: Cascade)
 
   @@index([propertyId, type, status])
@@ -471,14 +496,17 @@ model RegularizationTask {
   dueDate          DateTime?                 @map("due_date")
   completedAt      DateTime?                 @map("completed_at")
   responsible      String?
+  responsibleUserId String?                   @map("responsible_user_id")
   cost             Decimal?                  @db.Decimal(14,2)
   notes            String?
   sortOrder        Int                       @default(0) @map("sort_order")
   createdAt        DateTime                  @default(now()) @map("created_at")
   updatedAt        DateTime                  @updatedAt @map("updated_at")
   regularization   PropertyRegularization    @relation(fields: [regularizationId], references: [id], onDelete: Cascade)
+  responsibleUser  User?                     @relation("RegularizationTaskResponsibleUser", fields: [responsibleUserId], references: [id], onDelete: SetNull)
 
   @@index([regularizationId, status, dueDate])
+  @@index([responsibleUserId])
   @@map("regularization_tasks")
 }
 

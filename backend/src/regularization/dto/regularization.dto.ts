@@ -11,6 +11,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
   Min,
 } from "class-validator";
@@ -65,6 +66,10 @@ export class CreateRegularizationTaskDto {
   @IsString()
   @MaxLength(120)
   responsible?: string | null;
+
+  @IsOptional()
+  @IsUUID()
+  responsibleUserId?: string | null;
 
   @IsOptional()
   @Transform(toDate)

@@ -1,8 +1,13 @@
-import { Inject, Injectable } from "@nestjs/common";
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+} from "@nestjs/common";
 import {
   ExpenseCategory,
   ExpenseStatus,
   FinancialCostCategory,
+  PartnerType,
 } from "@prisma/client";
 import { PrismaService } from "../prisma.service";
 
@@ -16,7 +21,7 @@ export class OperationsService {
       include: { property: { select: { code: true, title: true } } },
     });
   }
-  createExpense(data: {
+  async createExpense(data: {
     propertyId: string;
     category: ExpenseCategory;
     status?: ExpenseStatus;
@@ -27,11 +32,17 @@ export class OperationsService {
     date: string;
     receiptPath?: string;
     contractor?: string;
+    contractorPartnerId?: string;
     notes?: string;
   }) {
+    const contractor = await this.findPartner(
+      data.contractorPartnerId,
+      PartnerType.EMPREITEIRA,
+    );
     return this.prisma.expense.create({
       data: {
         ...data,
+        contractor: data.contractor ?? contractor?.name,
         status: data.status ?? ExpenseStatus.PENDENTE,
         date: new Date(data.date),
       },
@@ -52,10 +63,15 @@ export class OperationsService {
       orderBy: { startDate: "desc" },
     });
   }
-  createRenovation(data: any) {
+  async createRenovation(data: any) {
+    const supplier = await this.findPartner(
+      data.supplierPartnerId,
+      PartnerType.EMPREITEIRA,
+    );
     return this.prisma.renovation.create({
       data: {
         ...data,
+        supplier: data.supplier ?? supplier?.name,
         startDate: data.startDate ? new Date(data.startDate) : undefined,
         endDate: data.endDate ? new Date(data.endDate) : undefined,
       },
@@ -67,10 +83,20 @@ export class OperationsService {
       orderBy: { auctionDate: "desc" },
     });
   }
-  createAuction(data: any, userId?: string) {
+  async createAuction(data: any, userId?: string) {
     const { propertyId, ...auctionData } = data;
+    const auctioneer = await this.findPartner(
+      data.auctioneerPartnerId,
+      PartnerType.LEILOEIRO,
+    );
+    const broker = await this.findPartner(
+      data.brokerPartnerId,
+      PartnerType.CORRETOR,
+    );
     const normalizedData = {
       ...auctionData,
+      auctioneer: data.auctioneer ?? auctioneer?.name,
+      broker: data.broker ?? broker?.name,
       auctionDate: new Date(data.auctionDate),
       acquisitionDate: data.acquisitionDate
         ? new Date(data.acquisitionDate)
@@ -117,10 +143,15 @@ export class OperationsService {
       orderBy: { saleDate: "desc" },
     });
   }
-  createSale(data: any, userId?: string) {
+  async createSale(data: any, userId?: string) {
     const { propertyId, ...saleData } = data;
+    const buyer = await this.findPartner(
+      data.buyerPartnerId,
+      PartnerType.COMPRADOR,
+    );
     const normalizedData = {
       ...saleData,
+      buyer: data.buyer ?? buyer?.name,
       saleDate: new Date(data.saleDate),
     };
     return this.prisma.$transaction(async (transaction) => {
@@ -157,5 +188,17 @@ export class OperationsService {
       });
       return sale;
     });
+  }
+
+  private async findPartner(id: string | undefined, type: PartnerType) {
+    if (!id) return undefined;
+    const partner = await this.prisma.partner.findUnique({
+      where: { id },
+      select: { id: true, name: true, type: true },
+    });
+    if (!partner || partner.type !== type) {
+      throw new BadRequestException("Parceiro inválido para esta operação");
+    }
+    return partner;
   }
 }

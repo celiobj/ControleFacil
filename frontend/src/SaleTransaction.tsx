@@ -7,6 +7,7 @@ type SaleForm = {
   propertyId: string;
   propertySearch: string;
   buyer: string;
+  buyerPartnerId: string;
   saleAmount: string;
   saleDate: string;
   brokerage: string;
@@ -17,6 +18,7 @@ const initialSale: SaleForm = {
   propertyId: "",
   propertySearch: "",
   buyer: "",
+  buyerPartnerId: "",
   saleAmount: "",
   saleDate: new Date().toISOString().slice(0, 10),
   brokerage: "0",
@@ -77,7 +79,7 @@ export default function SaleTransaction() {
       setFeedback("Selecione um imóvel cadastrado.");
       return;
     }
-    if (!buyers.some((buyer) => buyer.name === sale.buyer)) {
+    if (!sale.buyerPartnerId) {
       setFeedback("Selecione um comprador cadastrado.");
       return;
     }
@@ -123,20 +125,22 @@ export default function SaleTransaction() {
           </label>
           <label>
             Comprador *
-            <input
+            <select
               required
-              list="buyer-options"
-              value={sale.buyer}
-              onChange={(event) => update("buyer", event.target.value)}
-              placeholder="Pesquise um comprador cadastrado"
-            />
-            <datalist id="buyer-options">
+              value={sale.buyerPartnerId}
+              onChange={(event) => {
+                const buyer = buyers.find((item) => item.id === event.target.value);
+                update("buyerPartnerId", event.target.value);
+                update("buyer", buyer?.name ?? "");
+              }}
+            >
+              <option value="">Selecione um comprador cadastrado</option>
               {buyers.map((buyer) => (
-                <option value={buyer.name} key={buyer.id}>
+                <option value={buyer.id} key={buyer.id}>
                   {buyer.company || buyer.name}
                 </option>
               ))}
-            </datalist>
+            </select>
           </label>
           <label>
             Valor da venda *

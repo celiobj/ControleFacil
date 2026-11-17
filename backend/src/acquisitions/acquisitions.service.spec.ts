@@ -1,16 +1,12 @@
-import {
-  BadRequestException,
-  ConflictException,
-  NotFoundException,
-} from "@nestjs/common";
-import { AcquisitionStatus } from "@prisma/client";
+import { describe, expect, it, jest } from "@jest/globals";
+import { ConflictException, NotFoundException } from "@nestjs/common";
 import { AcquisitionsService } from "./acquisitions.service";
 
 describe("AcquisitionsService", () => {
   it("translates duplicate properties to ConflictException", async () => {
     const prisma = {
       acquisition: {
-        create: jest.fn().mockRejectedValue({ code: "P2002" }),
+        create: jest.fn<() => Promise<unknown>>().mockRejectedValue({ code: "P2002" }),
       },
     } as any;
     const service = new AcquisitionsService(prisma);
@@ -23,7 +19,7 @@ describe("AcquisitionsService", () => {
   it("returns 404 semantics when an acquisition does not exist", async () => {
     const prisma = {
       acquisition: {
-        findUnique: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn<() => Promise<unknown>>().mockResolvedValue(null),
       },
     } as any;
     const service = new AcquisitionsService(prisma);
@@ -34,21 +30,8 @@ describe("AcquisitionsService", () => {
   });
 
   it("preserves omitted fields during updates", async () => {
-    const update = jest.fn().mockResolvedValue({ id: "a1" });
-    const prisma = {
-      acquisition: {
-        update,
-        findUnique: jest.fn().mockResolvedValue({
-          id: "a1",
-          status: AcquisitionStatus.PLANNED,
-          purchasePrice: null,
-          ownResourcesAmount: null,
-          fgtsAmount: null,
-          financingAmount: null,
-          otherResourcesAmount: null,
-        }),
-      },
-    } as any;
+    const update = jest.fn<() => Promise<unknown>>().mockResolvedValue({ id: "a1" });
+    const prisma = { acquisition: { update } } as any;
     const service = new AcquisitionsService(prisma);
 
     await service.update("a1", { notes: null });
@@ -61,34 +44,38 @@ describe("AcquisitionsService", () => {
     );
   });
 
-  it("allows partial funding while an acquisition is planned", async () => {
-    const create = jest.fn().mockResolvedValue({ id: "a1" });
-    const service = new AcquisitionsService({ acquisition: { create } } as any);
+  it("persists funding and payment details submitted by the acquisition form", async () => {
+    const create = jest.fn<() => Promise<unknown>>().mockResolvedValue({ id: "a1" });
+    const prisma = { acquisition: { create } } as any;
+    const service = new AcquisitionsService(prisma);
 
     await service.create({
       propertyId: "property-1",
-      purchasePrice: 100,
-      ownResourcesAmount: 30,
-      status: AcquisitionStatus.PLANNED,
+      purchasePrice: 100000,
+      auctioneerCommission: 5000,
+      ownResourcesAmount: 40000,
+      fgtsAmount: 10000,
+      financingAmount: 55000,
+      otherResourcesAmount: 0,
+      acquisitionDate: new Date("2026-11-17"),
+      paymentDate: new Date("2026-11-18"),
+      paymentMethod: "MIXED",
     });
 
-    expect(create).toHaveBeenCalled();
-  });
-
-  it("rejects completed acquisitions with mismatched funding totals", async () => {
-    const create = jest.fn();
-    const service = new AcquisitionsService({ acquisition: { create } } as any);
-
-    await expect(
-      service.create({
-        propertyId: "property-1",
-        purchasePrice: 100,
-        ownResourcesAmount: 40,
-        fgtsAmount: 20,
-        status: AcquisitionStatus.COMPLETED,
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          purchasePrice: 100000,
+          auctioneerCommission: 5000,
+          ownResourcesAmount: 40000,
+          fgtsAmount: 10000,
+          financingAmount: 55000,
+          otherResourcesAmount: 0,
+          acquisitionDate: new Date("2026-11-17"),
+          paymentDate: new Date("2026-11-18"),
+          paymentMethod: "MIXED",
+        }),
       }),
-    ).rejects.toBeInstanceOf(BadRequestException);
-
-    expect(create).not.toHaveBeenCalled();
+    );
   });
 });

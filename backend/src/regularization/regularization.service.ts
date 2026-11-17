@@ -26,7 +26,10 @@ const defaultTasks = [
 ] as const;
 
 const regularizationInclude = {
-  tasks: { orderBy: { sortOrder: "asc" } },
+  tasks: {
+    orderBy: { sortOrder: "asc" },
+    include: { responsibleUser: { select: { id: true, name: true } } },
+  },
 } as const;
 
 @Injectable()
@@ -77,13 +80,16 @@ export class RegularizationService {
 
   async addTask(propertyId: string, dto: CreateRegularizationTaskDto) {
     const regularization = await this.createForProperty(propertyId, {});
+    await this.ensureActiveUser(dto.responsibleUserId);
+    const { responsibleUserId, ...taskData } = dto;
     const last = await this.prisma.regularizationTask.aggregate({
       where: { regularizationId: regularization.id },
       _max: { sortOrder: true },
     });
     return this.prisma.regularizationTask.create({
       data: {
-        ...dto,
+        ...taskData,
+        responsibleUserId,
         regularizationId: regularization.id,
         sortOrder: (last._max.sortOrder ?? -1) + 1,
       },
@@ -91,8 +97,21 @@ export class RegularizationService {
   }
 
   async updateTask(id: string, dto: UpdateRegularizationTaskDto) {
+    await this.ensureActiveUser(dto.responsibleUserId);
     const data: Prisma.RegularizationTaskUpdateInput = {
-      ...dto,
+      category: dto.category,
+      title: dto.title,
+      description: dto.description,
+      responsible: dto.responsible,
+      dueDate: dto.dueDate,
+      cost: dto.cost,
+      notes: dto.notes,
+      status: dto.status,
+      ...(dto.responsibleUserId === undefined
+        ? {}
+        : dto.responsibleUserId === null
+          ? { responsibleUser: { disconnect: true } }
+          : { responsibleUser: { connect: { id: dto.responsibleUserId } } }),
       completedAt:
         dto.status === "COMPLETED"
           ? new Date()
@@ -142,6 +161,15 @@ export class RegularizationService {
       select: { id: true },
     });
     if (!property) throw new NotFoundException("Imóvel não encontrado");
+  }
+
+  private async ensureActiveUser(userId?: string | null) {
+    if (!userId) return;
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, active: true },
+      select: { id: true },
+    });
+    if (!user) throw new NotFoundException("Usuário ativo não encontrado");
   }
 
   private isPrismaError(error: unknown, code: string) {

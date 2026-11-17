@@ -15,6 +15,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
 } from "class-validator";
 import { ChecklistItemStatus } from "@prisma/client";
 import { JwtGuard } from "../auth/jwt.guard";
@@ -23,6 +24,7 @@ import { ChecklistsService } from "./checklists.service";
 class ChecklistItemUpdateDto {
   @IsOptional() @IsEnum(ChecklistItemStatus) status?: ChecklistItemStatus;
   @IsOptional() @IsString() responsible?: string;
+  @IsOptional() @IsUUID() responsibleUserId?: string | null;
   @IsOptional() @IsDateString() dueDate?: string;
   @IsOptional() @IsString() notes?: string;
 }
@@ -31,6 +33,7 @@ class ChecklistItemCreateDto {
   @IsString() @IsNotEmpty() stage!: string;
   @IsString() @IsNotEmpty() task!: string;
   @IsOptional() @IsString() responsible?: string;
+  @IsOptional() @IsUUID() responsibleUserId?: string | null;
   @IsOptional() @IsDateString() dueDate?: string;
   @IsOptional() @IsString() notes?: string;
 }

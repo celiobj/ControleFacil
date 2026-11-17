@@ -1,6 +1,6 @@
 import { Transform, Type } from "class-transformer";
 import { IsDate, IsEnum, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min } from "class-validator";
-import { OmitType, PartialType } from "@nestjs/swagger";
+import { PartialType } from "@nestjs/swagger";
 import {
   AcquisitionPaymentMethod,
   AcquisitionSource,
@@ -86,8 +86,3 @@ export class CreateAcquisitionDto {
 }
 
 export class UpdateAcquisitionDto extends PartialType(CreateAcquisitionDto) {}
-
-export class CreatePropertyAcquisitionDto extends OmitType(
-  CreateAcquisitionDto,
-  ["propertyId"] as const,
-) {}

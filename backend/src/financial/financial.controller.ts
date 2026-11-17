@@ -23,6 +23,6 @@ export class FinancialController {
   @ApiParam({ name: "propertyId", format: "uuid" })
   @ApiResponse({ status: 200, description: "Resumo financeiro consolidado" })
   getForProperty(@Param("propertyId") propertyId: string) {
-    return this.service.calculatePropertyFinancials(propertyId);
+    return this.service.forProperty(propertyId);
   }
 }

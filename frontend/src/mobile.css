@@ -285,3 +285,19 @@
     margin-left: -12px;
   }
 }
+
+.simulation-page {
+  margin: 0;
+  padding-bottom: 0;
+  min-height: 0;
+}
+
+.simulation-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.simulation-grid .simulation-card:nth-child(3),
+.simulation-grid .simulation-card:nth-child(4) {
+  grid-column: auto;
+  grid-row: auto;
+}

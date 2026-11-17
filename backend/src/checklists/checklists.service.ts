@@ -1,4 +1,8 @@
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  Inject,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { ChecklistItemStatus } from "@prisma/client";
 import { PrismaService } from "../prisma.service";
 
@@ -14,6 +18,18 @@ const checklistRows: [string, string, string, string][] = [
     "Conferência",
     "Conferir matrícula, endereço e áreas",
     "Comprador",
+  ],
+  [
+    "ANTES DO LANCE",
+    "Edital",
+    "Revisar prazos, comissão, condições de pagamento e responsabilidades por débitos",
+    "Comprador / Advogado",
+  ],
+  [
+    "ANTES DO LANCE",
+    "Vistoria",
+    "Confirmar se há visitação e as condições para vistoria presencial",
+    "Comprador / Corretor",
   ],
   ["ANTES DO LANCE", "Jurídico", "Solicitar matrícula atualizada", "Advogado"],
   [
@@ -297,7 +313,12 @@ export class ChecklistsService {
     if (!property) throw new NotFoundException("Imóvel não encontrado");
     let checklist = await this.prisma.propertyChecklist.findUnique({
       where: { propertyId },
-      include: { items: { orderBy: { sortOrder: "asc" } } },
+      include: {
+        items: {
+          orderBy: { sortOrder: "asc" },
+          include: { responsibleUser: { select: { id: true, name: true } } },
+        },
+      },
     });
     if (!checklist) {
       const checklistRecord = await this.prisma.propertyChecklist.create({
@@ -311,7 +332,12 @@ export class ChecklistsService {
       });
       checklist = await this.prisma.propertyChecklist.findUniqueOrThrow({
         where: { id: checklistRecord.id },
-        include: { items: { orderBy: { sortOrder: "asc" } } },
+        include: {
+          items: {
+            orderBy: { sortOrder: "asc" },
+            include: { responsibleUser: { select: { id: true, name: true } } },
+          },
+        },
       });
     } else {
       const taskKey = (item: { phase: string; stage: string; task: string }) =>
@@ -336,7 +362,12 @@ export class ChecklistsService {
         });
         checklist = await this.prisma.propertyChecklist.findUniqueOrThrow({
           where: { id: checklistId },
-          include: { items: { orderBy: { sortOrder: "asc" } } },
+          include: {
+            items: {
+              orderBy: { sortOrder: "asc" },
+              include: { responsibleUser: { select: { id: true, name: true } } },
+            },
+          },
         });
       }
     }
@@ -367,11 +398,13 @@ export class ChecklistsService {
       stage: string;
       task: string;
       responsible?: string;
+      responsibleUserId?: string | null;
       dueDate?: string;
       notes?: string;
     },
   ) {
     await this.ensure(propertyId);
+    await this.ensureActiveUser(data.responsibleUserId);
     const checklist = await this.prisma.propertyChecklist.findUniqueOrThrow({
       where: { propertyId },
     });
@@ -389,6 +422,7 @@ export class ChecklistsService {
         title: data.task,
         description: null,
         responsible: data.responsible,
+        responsibleUserId: data.responsibleUserId,
         dueDate: data.dueDate ? new Date(data.dueDate) : undefined,
         notes: data.notes,
         sortOrder: (last._max.sortOrder ?? -1) + 1,
@@ -400,10 +434,14 @@ export class ChecklistsService {
     data: {
       status?: ChecklistItemStatus;
       responsible?: string;
+      responsibleUserId?: string | null;
       dueDate?: string;
       notes?: string;
     },
   ) {
+    if (data.responsibleUserId !== undefined && data.responsibleUserId !== null) {
+      await this.ensureActiveUser(data.responsibleUserId);
+    }
     const item = await this.prisma.checklistItem.findUnique({
       where: { id: itemId },
     });
@@ -415,10 +453,20 @@ export class ChecklistsService {
       data: {
         status: data.status,
         responsible: data.responsible,
+        responsibleUserId: data.responsibleUserId,
         dueDate: data.dueDate ? new Date(data.dueDate) : undefined,
         notes: data.notes,
         completedAt,
       },
     });
+  }
+
+  private async ensureActiveUser(userId?: string | null) {
+    if (!userId) return;
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, active: true },
+      select: { id: true },
+    });
+    if (!user) throw new NotFoundException("Usuário ativo não encontrado");
   }
 }

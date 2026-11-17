@@ -14,16 +14,11 @@ import {
   ApiOperation,
   ApiParam,
   ApiQuery,
-  ApiResponse,
   ApiTags,
 } from "@nestjs/swagger";
 import { JwtGuard } from "../auth/jwt.guard";
 import { AcquisitionsService } from "./acquisitions.service";
-import {
-  CreateAcquisitionDto,
-  CreatePropertyAcquisitionDto,
-  UpdateAcquisitionDto,
-} from "./dto/acquisition.dto";
+import { CreateAcquisitionDto, UpdateAcquisitionDto } from "./dto/acquisition.dto";
 
 @ApiTags("acquisitions")
 @ApiBearerAuth()
@@ -59,34 +54,5 @@ export class AcquisitionsController {
   @ApiParam({ name: "id", format: "uuid" })
   update(@Param("id") id: string, @Body() dto: UpdateAcquisitionDto) {
     return this.service.update(id, dto);
-  }
-}
-
-@ApiTags("acquisitions")
-@ApiBearerAuth()
-@UseGuards(JwtGuard)
-@Controller("properties/:propertyId/acquisition")
-export class PropertyAcquisitionsController {
-  constructor(
-    @Inject(AcquisitionsService) private readonly service: AcquisitionsService,
-  ) {}
-
-  @Get()
-  @ApiOperation({ summary: "Consulta a aquisição efetiva do imóvel" })
-  @ApiParam({ name: "propertyId", format: "uuid" })
-  @ApiResponse({ status: 200, description: "Aquisição ou null quando ainda não criada" })
-  findForProperty(@Param("propertyId") propertyId: string) {
-    return this.service.findForProperty(propertyId);
-  }
-
-  @Post()
-  @ApiOperation({ summary: "Registra a aquisição efetiva do imóvel" })
-  @ApiParam({ name: "propertyId", format: "uuid" })
-  @ApiResponse({ status: 201, description: "Aquisição registrada" })
-  create(
-    @Param("propertyId") propertyId: string,
-    @Body() dto: CreatePropertyAcquisitionDto,
-  ) {
-    return this.service.create({ ...dto, propertyId });
   }
 }

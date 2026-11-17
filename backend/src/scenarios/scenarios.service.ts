@@ -21,10 +21,9 @@ export class ScenariosService {
 
   async create(propertyId: string, dto: CreateScenarioDto) {
     await this.ensureProperty(propertyId);
-    const result = await this.financial.calculatePropertyFinancials(propertyId);
-    const calculation = this.calculate(dto, result.totalInvested, result.capitalInvested);
-    return this.prisma.saleScenario.create({
-      data: {
+    const result = await this.financial.forProperty(propertyId);
+    const calculation = this.calculate(dto, result.costTotal, result.costTotal);
+    const data = {
         propertyId,
         name: dto.name,
         status: dto.status,
@@ -36,8 +35,20 @@ export class ScenariosService {
         netProfit: calculation.netProfit,
         roi: calculation.roi,
         notes: dto.notes,
-      },
-    });
+      };
+    if (dto.status === "SELECTED") {
+      return this.prisma.$transaction(async (transaction) => {
+        await transaction.saleScenario.updateMany({
+          where: {
+            propertyId,
+            status: "SELECTED",
+          },
+          data: { status: "ACTIVE" },
+        });
+        return transaction.saleScenario.create({ data });
+      });
+    }
+    return this.prisma.saleScenario.create({ data });
   }
 
   async update(id: string, dto: UpdateScenarioDto) {
@@ -45,9 +56,7 @@ export class ScenariosService {
       where: { id },
     });
     if (!current) throw new NotFoundException("Cenário não encontrado");
-    const financial = await this.financial.calculatePropertyFinancials(
-      current.propertyId,
-    );
+    const financial = await this.financial.forProperty(current.propertyId);
     const values = {
       name: dto.name ?? current.name,
       salePrice: dto.salePrice ?? current.projectedSalePrice.toNumber(),
@@ -62,12 +71,10 @@ export class ScenariosService {
     };
     const calculation = this.calculate(
       values,
-      financial.totalInvested,
-      financial.capitalInvested,
+      financial.costTotal,
+      financial.costTotal,
     );
-    return this.prisma.saleScenario.update({
-      where: { id },
-      data: {
+    const updateData = {
         name: dto.name,
         status: dto.status,
         projectedSalePrice: values.salePrice,
@@ -78,7 +85,26 @@ export class ScenariosService {
         netProfit: calculation.netProfit,
         roi: calculation.roi,
         notes: dto.notes,
-      },
+      };
+    if (dto.status === "SELECTED") {
+      return this.prisma.$transaction(async (transaction) => {
+        await transaction.saleScenario.updateMany({
+          where: {
+            propertyId: current.propertyId,
+            id: { not: id },
+            status: "SELECTED",
+          },
+          data: { status: "ACTIVE" },
+        });
+        return transaction.saleScenario.update({
+          where: { id },
+          data: updateData,
+        });
+      });
+    }
+    return this.prisma.saleScenario.update({
+      where: { id },
+      data: updateData,
     });
   }
 

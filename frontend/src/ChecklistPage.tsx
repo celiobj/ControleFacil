@@ -9,6 +9,8 @@ type Item = {
   stage: string;
   task: string;
   responsible?: string;
+  responsibleUserId?: string | null;
+  responsibleUser?: { id: string; name: string } | null;
   dueDate?: string;
   status: string;
 };
@@ -23,29 +25,46 @@ const emptyItem = {
   stage: "",
   task: "",
   responsible: "",
+  responsibleUserId: "",
   dueDate: "",
   notes: "",
 };
 export default function ChecklistPage() {
   const { propertyId } = useParams();
   const client = useQueryClient();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["checklist", propertyId],
     queryFn: async () =>
       (await api.get(`/properties/${propertyId}/checklist`)).data,
   });
+  const { data: users = [] } = useQuery<Array<{ id: string; name: string; active: boolean }>>({
+    queryKey: ["users"],
+    queryFn: async () => (await api.get("/users")).data,
+  });
+  const activeUsers = users.filter((user) => user.active);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(emptyItem);
   const [feedback, setFeedback] = useState("");
   const update = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
-      api.patch(`/checklist/items/${id}`, { status }),
+    mutationFn: ({
+      id,
+      status,
+      responsibleUserId,
+    }: {
+      id: string;
+      status?: string;
+      responsibleUserId?: string | null;
+    }) => api.patch(`/checklist/items/${id}`, { status, responsibleUserId }),
     onSuccess: () =>
       client.invalidateQueries({ queryKey: ["checklist", propertyId] }),
+    onError: () => setFeedback("Não foi possível atualizar o item do checklist."),
   });
   const add = useMutation({
     mutationFn: () =>
-      api.post(`/properties/${propertyId}/checklist/items`, form),
+      api.post(`/properties/${propertyId}/checklist/items`, {
+        ...form,
+        responsibleUserId: form.responsibleUserId || null,
+      }),
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["checklist", propertyId] });
       setForm(emptyItem);
@@ -57,6 +76,16 @@ export default function ChecklistPage() {
   const change = (field: string, value: string) =>
     setForm((current) => ({ ...current, [field]: value }));
   if (isLoading) return <p>Carregando checklist...</p>;
+  if (isError) {
+    return (
+      <section className="panel">
+        <p className="error" role="alert">Não foi possível carregar o checklist deste imóvel.</p>
+        <button className="secondary" type="button" onClick={() => void refetch()}>
+          Tentar novamente
+        </button>
+      </section>
+    );
+  }
   const items: Item[] = data?.items ?? [];
   return (
     <>
@@ -143,6 +172,18 @@ export default function ChecklistPage() {
               />
             </label>
             <label>
+              Atribuir a usuário
+              <select
+                value={form.responsibleUserId}
+                onChange={(event) => change("responsibleUserId", event.target.value)}
+              >
+                <option value="">Sem usuário atribuído</option>
+                {activeUsers.map((user) => (
+                  <option key={user.id} value={user.id}>{user.name}</option>
+                ))}
+              </select>
+            </label>
+            <label>
               Prazo
               <input
                 type="date"
@@ -207,7 +248,24 @@ export default function ChecklistPage() {
                 <td>
                   <strong>{item.task}</strong>
                 </td>
-                <td>{item.responsible || "-"}</td>
+                <td>
+                  {item.responsibleUser?.name ?? item.responsible ?? "-"}
+                  <select
+                    aria-label={`Atribuir ${item.task}`}
+                    value={item.responsibleUserId ?? ""}
+                    onChange={(event) =>
+                      update.mutate({
+                        id: item.id,
+                        responsibleUserId: event.target.value || null,
+                      })
+                    }
+                  >
+                    <option value="">Sem usuário atribuído</option>
+                    {activeUsers.map((user) => (
+                      <option key={user.id} value={user.id}>{user.name}</option>
+                    ))}
+                  </select>
+                </td>
                 <td>
                   {item.dueDate
                     ? new Date(item.dueDate).toLocaleDateString("pt-BR")

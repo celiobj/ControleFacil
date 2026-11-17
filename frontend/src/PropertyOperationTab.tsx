@@ -30,10 +30,13 @@ export default function PropertyOperationTab({
   const { propertyId = "" } = useParams();
   const queryClient = useQueryClient();
   const [feedback, setFeedback] = useState("");
+  const [feedbackKind, setFeedbackKind] = useState<"success" | "error">("success");
   const mutation = useMutation({
     mutationFn: ({ url, method, data }: { url: string; method: "post" | "patch" | "delete"; data?: unknown }) =>
       api.request({ url, method, data }),
+    onMutate: () => setFeedback(""),
     onSuccess: async () => {
+      setFeedbackKind("success");
       setFeedback("Alterações salvas.");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["property", propertyId] }),
@@ -42,14 +45,17 @@ export default function PropertyOperationTab({
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
       ]);
     },
-    onError: () => setFeedback("Não foi possível salvar as alterações."),
+    onError: () => {
+      setFeedbackKind("error");
+      setFeedback("Não foi possível salvar as alterações.");
+    },
   });
   const query = useQuery({
     queryKey: ["property-v2", propertyId, tab],
     enabled: Boolean(propertyId) && ["acquisition", "regularization", "possession", "documents", "financial", "scenarios", "timeline"].includes(tab),
     queryFn: async () => {
       const paths: Record<string, string> = {
-        acquisition: `/properties/${propertyId}/acquisition`,
+        acquisition: `/acquisitions?propertyId=${propertyId}`,
         regularization: `/properties/${propertyId}/regularization`,
         possession: `/properties/${propertyId}/possession`,
         documents: `/properties/${propertyId}/documents`,
@@ -57,8 +63,20 @@ export default function PropertyOperationTab({
         scenarios: `/properties/${propertyId}/scenarios`,
         timeline: `/properties/${propertyId}/events`,
       };
-      return (await api.get(paths[tab])).data;
+      const { data } = await api.get(paths[tab]);
+      return tab === "acquisition" ? data[0] ?? null : data;
     },
+  });
+  const { data: users = [] } = useQuery<Array<{ id: string; name: string; active: boolean }>>({
+    queryKey: ["users"],
+    enabled: tab === "regularization",
+    queryFn: async () => (await api.get("/users")).data,
+  });
+  const activeUsers = users.filter((user) => user.active);
+  const { data: contractors = [] } = useQuery<Array<{ id: string; name: string }>>({
+    queryKey: ["partners", "EMPREITEIRA"],
+    enabled: tab === "renovation",
+    queryFn: async () => (await api.get("/partners?type=EMPREITEIRA")).data,
   });
 
   const submit = (event: React.FormEvent<HTMLFormElement>, url: string, method: "post" | "patch" = "post") => {
@@ -72,14 +90,23 @@ export default function PropertyOperationTab({
     mutation.mutate({ url, method: "patch", data: { status } });
   const uploadDocument = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     for (const [key, value] of data.entries()) {
       if (value === "") data.delete(key);
     }
-    mutation.mutate({ url: `/properties/${propertyId}/documents`, method: "post", data });
-    event.currentTarget.reset();
+    mutation.mutate(
+      { url: `/properties/${propertyId}/documents`, method: "post", data },
+      { onSuccess: () => form.reset() },
+    );
   };
   const openDocument = async (id: string, fileName: string, download = false) => {
+    const previewTab = download ? null : window.open("about:blank", "_blank");
+    if (!download && !previewTab) {
+      setFeedbackKind("error");
+      setFeedback("O navegador bloqueou a abertura do documento.");
+      return;
+    }
     try {
       const response = await api.get(`/documents/${id}/download`, { responseType: "blob" });
       const url = URL.createObjectURL(response.data);
@@ -89,23 +116,38 @@ export default function PropertyOperationTab({
         anchor.download = fileName;
         anchor.click();
       } else {
-        window.open(url, "_blank", "noopener,noreferrer");
+        if (!previewTab) throw new Error("A aba de visualização não está disponível.");
+        previewTab.opener = null;
+        previewTab.location.href = url;
       }
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch {
+      previewTab?.close();
+      setFeedbackKind("error");
       setFeedback("Não foi possível abrir o arquivo.");
     }
   };
 
   if (tab === "checklist") return <ChecklistPage />;
   if (query.isLoading && query.fetchStatus !== "idle") return <p>Carregando operação...</p>;
+  if (query.isError) {
+    return (
+      <section className="panel operation-panel">
+        <p className="error" role="alert">Não foi possível carregar esta etapa da operação.</p>
+        <button className="secondary" type="button" onClick={() => void query.refetch()}>
+          Tentar novamente
+        </button>
+      </section>
+    );
+  }
 
   if (tab === "acquisition") {
     const acquisition = query.data;
     return <section className="panel operation-panel">
       <div className="panel-title"><h3>Aquisição efetiva</h3><span>{acquisition?.status ?? "Ainda não registrada"}</span></div>
       <p className="muted">Os dados do leilão permanecem em Auction; este registro descreve os valores financeiros efetivamente pagos.</p>
-      <form className="form-grid" onSubmit={(event) => submit(event, acquisition ? `/acquisitions/${acquisition.id}` : `/properties/${propertyId}/acquisition`, acquisition ? "patch" : "post")}>
+      <form className="form-grid" onSubmit={(event) => submit(event, acquisition ? `/acquisitions/${acquisition.id}` : "/acquisitions", acquisition ? "patch" : "post")}>
+        <input type="hidden" name="propertyId" value={propertyId} />
         <label>Preço de aquisição<input name="purchasePrice" type="number" min="0" step="0.01" defaultValue={acquisition?.purchasePrice ?? ""} /></label>
         <label>Comissão do leiloeiro<input name="auctioneerCommission" type="number" min="0" step="0.01" defaultValue={acquisition?.auctioneerCommission ?? ""} /></label>
         <label>Recursos próprios<input name="ownResourcesAmount" type="number" min="0" step="0.01" defaultValue={acquisition?.ownResourcesAmount ?? ""} /></label>
@@ -121,7 +163,7 @@ export default function PropertyOperationTab({
         <div className="form-actions wide"><button className="primary" disabled={mutation.isPending}>Salvar aquisição</button></div>
       </form>
       {acquisition && <p className="muted">Origem dos recursos: próprios {brl(acquisition.ownResourcesAmount)} · FGTS {brl(acquisition.fgtsAmount)} · financiamento {brl(acquisition.financingAmount)} · outros {brl(acquisition.otherResourcesAmount)}</p>}
-      {feedback && <p className="success" role="status">{feedback}</p>}
+      {feedback && <p className={feedbackKind === "error" ? "error" : "success"} role={feedbackKind === "error" ? "alert" : "status"}>{feedback}</p>}
     </section>;
   }
 
@@ -153,7 +195,7 @@ export default function PropertyOperationTab({
         <div className="form-actions wide"><button className="primary" disabled={mutation.isPending}>Adicionar documento</button></div>
       </form>
       {documents.length ? <div className="table-panel"><table><thead><tr><th>Tipo</th><th>Nome</th><th>Data</th><th>Status</th><th>Tamanho</th><th>Ações</th></tr></thead><tbody>{documents.map((item: any) => <tr key={item.id}><td>{item.type}</td><td>{item.title}</td><td>{date(item.documentDate)}</td><td><select aria-label={`Status do documento ${item.title}`} value={item.status} onChange={(event) => updateStatus(`/documents/${item.id}`, event.target.value)}>{documentStatuses.map((status) => <option value={status} key={status}>{status}</option>)}</select></td><td>{item.fileSize ? `${Number(item.fileSize).toLocaleString("pt-BR")} B` : "-"}</td><td><div className="row-actions"><button className="table-action" type="button" onClick={() => void openDocument(item.id, item.fileName ?? item.title)}>Visualizar</button><button className="table-action" type="button" onClick={() => void openDocument(item.id, item.fileName ?? item.title, true)}>Download</button><button className="table-action danger" type="button" onClick={() => mutation.mutate({ url: `/documents/${item.id}`, method: "delete" })}>Excluir</button></div></td></tr>)}</tbody></table></div> : <p className="empty-state">Nenhum documento cadastrado.</p>}
-      {feedback && <p className="success" role="status">{feedback}</p>}
+      {feedback && <p className={feedbackKind === "error" ? "error" : "success"} role={feedbackKind === "error" ? "alert" : "status"}>{feedback}</p>}
     </section>;
   }
 
@@ -163,9 +205,9 @@ export default function PropertyOperationTab({
     return <section className="panel operation-panel"><div className="panel-title"><h3>Regularização</h3><span>{regularization?.status ?? "Não iniciada"}</span></div>
       {!regularization && <button className="primary small" type="button" onClick={() => mutation.mutate({ url: `/properties/${propertyId}/regularization`, method: "post", data: {} })}>Iniciar regularização</button>}
       {regularization && <><form className="property-search" onSubmit={(event) => submit(event, `/regularization/${regularization.id}`, "patch")}><select name="status" defaultValue={regularization.status}><option value="PENDENTE">Pendente</option><option value="EM_ANDAMENTO">Em andamento</option><option value="CONCLUIDA">Concluída</option><option value="BLOQUEADA">Bloqueada</option><option value="NOT_STARTED">Não iniciada (legado)</option><option value="IN_PROGRESS">Em andamento (legado)</option><option value="COMPLETED">Concluída (legado)</option><option value="BLOCKED">Bloqueada (legado)</option></select><input name="startedAt" type="date" aria-label="Data de início" defaultValue={regularization.startedAt?.slice(0, 10) ?? ""} /><input name="notes" placeholder="Observações" defaultValue={regularization.notes ?? ""} /><button className="secondary">Salvar</button></form>
-      <div className="table-panel"><table><thead><tr><th>Categoria</th><th>Tarefa</th><th>Responsável</th><th>Prazo</th><th>Custo</th><th>Status</th></tr></thead><tbody>{tasks.map((task: any) => <tr key={task.id}><td>{task.category}</td><td>{task.title}</td><td>{task.responsible ?? "-"}</td><td>{date(task.dueDate)}</td><td>{brl(task.cost)}</td><td><select value={task.status} onChange={(event) => updateStatus(`/regularization/tasks/${task.id}`, event.target.value)}><option value="PENDING">Pendente</option><option value="IN_PROGRESS">Em andamento</option><option value="COMPLETED">Concluída</option><option value="BLOCKED">Bloqueada</option><option value="CANCELLED">Cancelada</option></select></td></tr>)}</tbody></table></div>
-      <form className="form-grid" onSubmit={(event) => submit(event, `/properties/${propertyId}/regularization/tasks`)}><label>Categoria<select name="category"><option value="OUTROS">Outros</option><option value="CAIXA">CAIXA</option><option value="CARTORIO">Cartório</option><option value="PREFEITURA">Prefeitura</option><option value="ITBI">ITBI</option><option value="CONDOMINIO">Condomínio</option><option value="DOCUMENTACAO">Documentação</option><option value="JURIDICO">Jurídico</option></select></label><label>Tarefa<input name="title" required maxLength={200} /></label><label>Responsável<input name="responsible" /></label><label>Prazo<input name="dueDate" type="date" /></label><label>Custo previsto<input name="cost" type="number" min="0" step="0.01" /></label><div className="form-actions"><button className="secondary">Adicionar tarefa</button></div></form></>}
-      {feedback && <p className="success" role="status">{feedback}</p>}
+      <div className="table-panel"><table><thead><tr><th>Categoria</th><th>Tarefa</th><th>Responsável</th><th>Prazo</th><th>Custo</th><th>Status</th></tr></thead><tbody>{tasks.map((task: any) => <tr key={task.id}><td>{task.category}</td><td>{task.title}</td><td>{task.responsibleUser?.name ?? task.responsible ?? "-"}<select aria-label={`Atribuir ${task.title}`} value={task.responsibleUserId ?? ""} onChange={(event) => mutation.mutate({ url: `/regularization/tasks/${task.id}`, method: "patch", data: { responsibleUserId: event.target.value || null } })}><option value="">Sem usuário atribuído</option>{activeUsers.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}</select></td><td>{date(task.dueDate)}</td><td>{brl(task.cost)}</td><td><select value={task.status} onChange={(event) => updateStatus(`/regularization/tasks/${task.id}`, event.target.value)}><option value="PENDING">Pendente</option><option value="IN_PROGRESS">Em andamento</option><option value="COMPLETED">Concluída</option><option value="BLOCKED">Bloqueada</option><option value="CANCELLED">Cancelada</option></select></td></tr>)}</tbody></table></div>
+      <form className="form-grid" onSubmit={(event) => submit(event, `/properties/${propertyId}/regularization/tasks`)}><label>Categoria<select name="category"><option value="OUTROS">Outros</option><option value="CAIXA">CAIXA</option><option value="CARTORIO">Cartório</option><option value="PREFEITURA">Prefeitura</option><option value="ITBI">ITBI</option><option value="CONDOMINIO">Condomínio</option><option value="DOCUMENTACAO">Documentação</option><option value="JURIDICO">Jurídico</option></select></label><label>Tarefa<input name="title" required maxLength={200} /></label><label>Responsável (texto)<input name="responsible" /></label><label>Atribuir a<select name="responsibleUserId" defaultValue=""><option value="">Sem usuário atribuído</option>{activeUsers.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}</select></label><label>Prazo<input name="dueDate" type="date" /></label><label>Custo previsto<input name="cost" type="number" min="0" step="0.01" /></label><div className="form-actions"><button className="secondary">Adicionar tarefa</button></div></form></>}
+      {feedback && <p className={feedbackKind === "error" ? "error" : "success"} role={feedbackKind === "error" ? "alert" : "status"}>{feedback}</p>}
     </section>;
   }
 
@@ -182,7 +224,7 @@ export default function PropertyOperationTab({
         <label className="wide">Observações<textarea name="notes" rows={3} defaultValue={possession?.notes ?? ""} /></label>
         <div className="form-actions wide"><button className="primary">Salvar posse</button></div>
       </form>
-      {feedback && <p className="success" role="status">{feedback}</p>}
+      {feedback && <p className={feedbackKind === "error" ? "error" : "success"} role={feedbackKind === "error" ? "alert" : "status"}>{feedback}</p>}
     </section>;
   }
 
@@ -190,8 +232,8 @@ export default function PropertyOperationTab({
     const renovations = property.renovations ?? [];
     return <section className="panel operation-panel"><div className="panel-title"><h3>Reforma</h3><span>{renovations.length} etapas</span></div>
       {renovations.length > 0 && <div className="table-panel"><table><thead><tr><th>Descrição</th><th>Fornecedor</th><th>Orçamento</th><th>Contratado</th><th>Realizado</th><th>Status</th></tr></thead><tbody>{renovations.map((item: any) => <tr key={item.id}><td>{item.description}</td><td>{item.supplier ?? "-"}</td><td>{brl(item.plannedAmount)}</td><td>{brl(item.contractedAmount)}</td><td>{brl(item.actualAmount)}</td><td>{item.status}</td></tr>)}</tbody></table></div>}
-      <form className="form-grid" onSubmit={(event) => submit(event, "/operations/renovations")}><input type="hidden" name="propertyId" value={propertyId} /><label>Descrição<input name="description" required /></label><label>Fornecedor<input name="supplier" /></label><label>Orçamento<input name="plannedAmount" type="number" min="0" step="0.01" /></label><label>Valor contratado<input name="contractedAmount" type="number" min="0" step="0.01" /></label><label>Valor realizado<input name="actualAmount" type="number" min="0" step="0.01" /></label><label>Status<select name="status"><option value="PLANEJADA">Planejada</option><option value="EM_ANDAMENTO">Em andamento</option><option value="CONCLUIDA">Concluída</option></select></label><div className="form-actions"><button className="primary">Adicionar reforma</button></div></form>
-      <p className="muted">Pagamentos vinculados a uma reforma são contabilizados pelas despesas associadas, substituindo o valor agregado realizado.</p>{feedback && <p className="success" role="status">{feedback}</p>}
+      <form className="form-grid" onSubmit={(event) => submit(event, "/operations/renovations")}><input type="hidden" name="propertyId" value={propertyId} /><label>Descrição<input name="description" required /></label><label>Fornecedor (texto)<input name="supplier" /></label><label>Empreiteira cadastrada<select name="supplierPartnerId" defaultValue=""><option value="">Sem vínculo</option>{contractors.map((partner) => <option key={partner.id} value={partner.id}>{partner.name}</option>)}</select></label><label>Orçamento<input name="plannedAmount" type="number" min="0" step="0.01" /></label><label>Valor contratado<input name="contractedAmount" type="number" min="0" step="0.01" /></label><label>Valor realizado<input name="actualAmount" type="number" min="0" step="0.01" /></label><label>Status<select name="status"><option value="PLANEJADA">Planejada</option><option value="EM_ANDAMENTO">Em andamento</option><option value="CONCLUIDA">Concluída</option></select></label><div className="form-actions"><button className="primary">Adicionar reforma</button></div></form>
+      <p className="muted">Pagamentos vinculados a uma reforma são contabilizados pelas despesas associadas, substituindo o valor agregado realizado.</p>{feedback && <p className={feedbackKind === "error" ? "error" : "success"} role={feedbackKind === "error" ? "alert" : "status"}>{feedback}</p>}
     </section>;
   }
 
@@ -200,7 +242,7 @@ export default function PropertyOperationTab({
       (first: any, second: any) =>
         new Date(second.date).getTime() - new Date(first.date).getTime(),
     );
-    return <section className="panel operation-panel"><div className="panel-title"><h3>Despesas</h3><span>{expenses.length} lançamentos</span></div><div className="table-panel"><table><thead><tr><th>Data</th><th>Categoria</th><th>Descrição</th><th>Valor</th><th>Responsável</th><th>Situação</th><th>Ações</th></tr></thead><tbody>{expenses.map((item: any) => <tr key={item.id}><td>{date(item.date)}</td><td>{item.category}</td><td>{item.description}</td><td>{brl(item.amount)}</td><td>{item.contractor ?? "-"}</td><td><select aria-label={`Situação da despesa ${item.description}`} value={item.status ?? "EFETIVADA"} disabled={mutation.isPending} onChange={(event) => updateStatus(`/expenses/${item.id}/status`, event.target.value)}><option value="PENDENTE">Pendente</option><option value="EFETIVADA">Efetivada</option></select></td><td><button className="table-action danger" type="button" disabled={mutation.isPending} onClick={() => { if (window.confirm("Excluir esta despesa?")) mutation.mutate({ url: `/expenses/${item.id}`, method: "delete" }); }}>Excluir</button></td></tr>)}</tbody></table></div><Link className="secondary" to="/operations/expenses">Registrar despesas</Link></section>;
+    return <section className="panel operation-panel"><div className="panel-title"><h3>Despesas</h3><span>{expenses.length} lançamentos</span></div>{expenses.length ? <div className="table-panel"><table><thead><tr><th>Data</th><th>Categoria</th><th>Descrição</th><th>Valor</th><th>Responsável</th><th>Situação</th><th>Ações</th></tr></thead><tbody>{expenses.map((item: any) => <tr key={item.id}><td>{date(item.date)}</td><td>{item.category}</td><td>{item.description}</td><td>{brl(item.amount)}</td><td>{item.contractor ?? "-"}</td><td><select aria-label={`Situação da despesa ${item.description}`} value={item.status ?? "EFETIVADA"} disabled={mutation.isPending} onChange={(event) => updateStatus(`/expenses/${item.id}/status`, event.target.value)}><option value="PENDENTE">Pendente</option><option value="EFETIVADA">Efetivada</option></select></td><td><button className="table-action danger" type="button" disabled={mutation.isPending} onClick={() => { if (window.confirm("Excluir esta despesa?")) mutation.mutate({ url: `/expenses/${item.id}`, method: "delete" }); }}>Excluir</button></td></tr>)}</tbody></table></div> : <p className="empty-state">Nenhuma despesa registrada para este imóvel.</p>}<Link className="secondary" to="/operations/expenses">Registrar despesas</Link>{feedback && <p className={feedbackKind === "error" ? "error" : "success"} role={feedbackKind === "error" ? "alert" : "status"}>{feedback}</p>}</section>;
   }
 
   if (tab === "sale") {
@@ -221,8 +263,8 @@ export default function PropertyOperationTab({
           <label>Outros custos de venda<input name="otherSaleCosts" type="number" min="0" step="0.01" /></label>
           <div className="form-actions"><button className="primary">Criar cenário</button></div>
         </form>
-        <div className="table-panel"><table><thead><tr><th>Cenário</th><th>Venda</th><th>Corretagem</th><th>Impostos</th><th>Lucro líquido</th><th>ROI</th><th>Ações</th></tr></thead><tbody>{scenarios.map((item: any) => <tr key={item.id}><td>{item.name}</td><td>{brl(item.projectedSalePrice)}</td><td>{brl(item.projectedBrokerage)}</td><td>{brl(item.projectedTaxes)}</td><td>{brl(item.netProfit)}</td><td>{Number(item.roi ?? 0).toFixed(2)}%</td><td><button className="table-action danger" type="button" disabled={mutation.isPending} onClick={() => { if (window.confirm(`Excluir o cenário \"${item.name}\"?`)) mutation.mutate({ url: `/scenarios/${item.id}`, method: "delete" }); }}>Excluir</button></td></tr>)}</tbody></table></div>
-        {feedback && <p className="success" role="status">{feedback}</p>}
+        <div className="table-panel"><table><thead><tr><th>Cenário</th><th>Status da projeção</th><th>Venda</th><th>Corretagem</th><th>Impostos</th><th>Lucro líquido</th><th>ROI</th><th>Ações</th></tr></thead><tbody>{scenarios.map((item: any) => <tr key={item.id}><td>{item.name}</td><td><select aria-label={`Status do cenário ${item.name}`} value={item.status} disabled={mutation.isPending} onChange={(event) => updateStatus(`/scenarios/${item.id}`, event.target.value)}><option value="DRAFT">Rascunho</option><option value="ACTIVE">Ativo</option><option value="SELECTED">Selecionado para projeção</option><option value="ARCHIVED">Arquivado</option></select></td><td>{brl(item.projectedSalePrice)}</td><td>{brl(item.projectedBrokerage)}</td><td>{brl(item.projectedTaxes)}</td><td>{brl(item.netProfit)}</td><td>{Number(item.roi ?? 0).toFixed(2)}%</td><td><button className="table-action danger" type="button" disabled={mutation.isPending} onClick={() => { if (window.confirm(`Excluir o cenário \"${item.name}\"?`)) mutation.mutate({ url: `/scenarios/${item.id}`, method: "delete" }); }}>Excluir</button></td></tr>)}</tbody></table></div>
+        {feedback && <p className={feedbackKind === "error" ? "error" : "success"} role={feedbackKind === "error" ? "alert" : "status"}>{feedback}</p>}
       </section>
     );
   }
@@ -240,7 +282,7 @@ export default function PropertyOperationTab({
           <div className="form-actions wide"><button className="primary">Registrar evento</button></div>
         </form>
         <ol className="status-event-list">{events.map((event: any) => <li key={event.id}><time>{new Date(event.occurredAt).toLocaleString("pt-BR")}</time><strong>{event.title}</strong><span>{event.description}</span><small>{event.user?.name ?? "Sistema"}</small></li>)}</ol>
-        {feedback && <p className="success" role="status">{feedback}</p>}
+        {feedback && <p className={feedbackKind === "error" ? "error" : "success"} role={feedbackKind === "error" ? "alert" : "status"}>{feedback}</p>}
       </section>
     );
   }

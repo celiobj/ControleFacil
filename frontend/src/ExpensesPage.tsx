@@ -25,6 +25,7 @@ const initialForm = {
   financialCategory: "",
   renovationId: "",
   contractor: "",
+  contractorPartnerId: "",
   description: "",
   amount: "",
   date: new Date().toISOString().slice(0, 10),
@@ -69,6 +70,8 @@ export default function ExpensesPage() {
         financialCategory: form.financialCategory || undefined,
         renovationId: form.renovationId || undefined,
         contractor: form.category === "REFORMA" ? form.contractor : undefined,
+        contractorPartnerId:
+          form.category === "REFORMA" ? form.contractorPartnerId : undefined,
       });
     },
     onSuccess: () => {
@@ -119,7 +122,10 @@ export default function ExpensesPage() {
       setFeedback("Selecione um imóvel cadastrado.");
       return;
     }
-    if (form.category === "REFORMA" && !form.contractor) {
+    if (
+      form.category === "REFORMA" &&
+      !form.contractorPartnerId
+    ) {
       setFeedback("Selecione uma empreiteira cadastrada.");
       return;
     }
@@ -222,20 +228,22 @@ export default function ExpensesPage() {
               </label>
               <label>
                 Empreiteira *
-                <input
+                <select
                   required
-                  list="contractor-options"
-                  value={form.contractor}
-                  onChange={(event) => update("contractor", event.target.value)}
-                  placeholder="Pesquise uma empreiteira cadastrada"
-                />
-                <datalist id="contractor-options">
+                  value={form.contractorPartnerId}
+                  onChange={(event) => {
+                    const partner = contractors.find((item) => item.id === event.target.value);
+                    update("contractorPartnerId", event.target.value);
+                    update("contractor", partner?.name ?? "");
+                  }}
+                >
+                  <option value="">Selecione uma empreiteira cadastrada</option>
                   {contractors.map((partner) => (
-                    <option value={partner.name} key={partner.id}>
+                    <option value={partner.id} key={partner.id}>
                       {partner.company || partner.name}
                     </option>
                   ))}
-                </datalist>
+                </select>
               </label>
             </>
           )}

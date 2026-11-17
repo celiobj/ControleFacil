@@ -7,7 +7,9 @@ type Partner = { id: string; name: string; company?: string };
 type PurchaseForm = {
   propertyId: string;
   auctioneer: string;
+  auctioneerPartnerId: string;
   broker: string;
+  brokerPartnerId: string;
   portal: string;
   processNumber: string;
   auctionValue: string;
@@ -18,7 +20,9 @@ type PurchaseForm = {
 const initialPurchase: PurchaseForm = {
   propertyId: "",
   auctioneer: "",
+  auctioneerPartnerId: "",
   broker: "",
+  brokerPartnerId: "",
   portal: "",
   processNumber: "",
   auctionValue: "",
@@ -50,6 +54,7 @@ export default function PurchaseTransaction() {
     mutationFn: () =>
       api.post("/auctions", {
         ...purchase,
+        brokerPartnerId: purchase.brokerPartnerId || undefined,
         auctionValue: Number(purchase.auctionValue),
         auctionDate: purchase.auctionDate,
       }),
@@ -126,36 +131,40 @@ export default function PurchaseTransaction() {
           </label>
           <label>
             Leiloeiro *
-            <input
+            <select
               required
-              list="auctioneer-options"
-              value={purchase.auctioneer}
-              onChange={(event) => update("auctioneer", event.target.value)}
-              placeholder="Pesquise um leiloeiro cadastrado"
-            />
-            <datalist id="auctioneer-options">
+              value={purchase.auctioneerPartnerId}
+              onChange={(event) => {
+                const partner = auctioneers.find((item) => item.id === event.target.value);
+                update("auctioneerPartnerId", event.target.value);
+                update("auctioneer", partner?.name ?? "");
+              }}
+            >
+              <option value="">Selecione um leiloeiro cadastrado</option>
               {auctioneers.map((partner) => (
-                <option value={partner.name} key={partner.id}>
+                <option value={partner.id} key={partner.id}>
                   {partner.company || partner.name}
                 </option>
               ))}
-            </datalist>
+            </select>
           </label>
           <label>
             Corretor
-            <input
-              list="broker-options"
-              value={purchase.broker}
-              onChange={(event) => update("broker", event.target.value)}
-              placeholder="Pesquise um corretor cadastrado"
-            />
-            <datalist id="broker-options">
+            <select
+              value={purchase.brokerPartnerId}
+              onChange={(event) => {
+                const partner = brokers.find((item) => item.id === event.target.value);
+                update("brokerPartnerId", event.target.value);
+                update("broker", partner?.name ?? "");
+              }}
+            >
+              <option value="">Sem corretor</option>
               {brokers.map((partner) => (
-                <option value={partner.name} key={partner.id}>
+                <option value={partner.id} key={partner.id}>
                   {partner.company || partner.name}
                 </option>
               ))}
-            </datalist>
+            </select>
           </label>
           <label>
             Valor da arrematação *
