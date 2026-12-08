@@ -23,15 +23,18 @@ import { ScenariosModule } from "./scenarios/scenarios.module";
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: [
-        join(
-          __dirname,
-          "..",
-          process.env.APP_ENV === "hml" ? ".env.hml" : ".env.prd",
-        ),
-        join(__dirname, "..", ".env"),
-      ],
-      ignoreEnvFile: false,
+      envFilePath:
+        process.env.APP_ENV === "local"
+          ? []
+          : [
+              join(
+                __dirname,
+                "..",
+                process.env.APP_ENV === "hml" ? ".env.hml" : ".env.prd",
+              ),
+              join(__dirname, "..", ".env"),
+            ],
+      ignoreEnvFile: process.env.APP_ENV === "local",
     }),
     ServeStaticModule.forRoot({ rootPath: join(__dirname, "..", "public") }),
     AuthModule,
