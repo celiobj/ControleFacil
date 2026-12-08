@@ -8,6 +8,12 @@ if errorlevel 1 (
   echo [ERRO] Node.js nao encontrado no PATH.
   exit /b 1
 )
+echo [ControleFacil] Compilando backend...
+call npm run build --prefix backend
+if errorlevel 1 (
+  echo [ERRO] Nao foi possivel compilar o backend.
+  exit /b 1
+)
 echo [ControleFacil] Compilando frontend...
 call npm run build --prefix frontend
 if errorlevel 1 (

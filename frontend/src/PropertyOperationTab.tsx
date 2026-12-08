@@ -19,6 +19,24 @@ const documentTypes = [
   "VISTORIA", "ORCAMENTO", "NOTA_FISCAL", "FOTO", "CONTRATO_VENDA", "OUTRO",
 ];
 const documentStatuses = ["PENDENTE", "RECEBIDO", "VALIDADO", "VENCIDO", "CANCELADO", "PENDING", "RECEIVED", "VALIDATED", "EXPIRED", "CANCELLED", "VALID", "REJECTED"];
+const financialSummaryFields = [
+  "purchaseCost",
+  "expenses",
+  "renovations",
+  "pendingExpenses",
+  "costTotal",
+  "plannedCostTotal",
+  "sale",
+  "saleCosts",
+  "netProfit",
+  "roi",
+];
+const isFinancialSummary = (value: unknown) =>
+  typeof value === "object" &&
+  value !== null &&
+  financialSummaryFields.every(
+    (field) => typeof Reflect.get(value, field) === "number",
+  );
 
 export default function PropertyOperationTab({
   tab,
@@ -64,6 +82,9 @@ export default function PropertyOperationTab({
         timeline: `/properties/${propertyId}/events`,
       };
       const { data } = await api.get(paths[tab]);
+      if (tab === "financial" && !isFinancialSummary(data)) {
+        throw new Error("A API não retornou o resumo financeiro esperado.");
+      }
       return tab === "acquisition" ? data[0] ?? null : data;
     },
   });
@@ -170,17 +191,13 @@ export default function PropertyOperationTab({
   if (tab === "financial") {
     const data = query.data;
     const rows = [
-      ["Aquisição", data?.purchasePrice, data?.auctionCommission],
-      ["Custos de aquisição", data?.acquisitionCosts],
-      ["Regularização", data?.regularizationCosts],
-      ["Posse", data?.possessionCosts],
-      ["Reforma", data?.renovationCosts],
-      ["Operação", data?.operationalCosts],
-      ["Financeiro", data?.financingCosts],
-      ["Venda", data?.saleCosts],
-      ["Despesas pendentes", data?.pendingExpenses],
+      ["Aquisição", data?.purchaseCost],
+      ["Despesas registradas", data?.expenses],
+      ["Reforma realizada", data?.renovations],
+      ["Custos de venda", data?.saleCosts],
+      ["Reforma pendente", data?.pendingExpenses],
     ];
-    return <section className="panel operation-panel"><div className="panel-title"><h3>Financeiro consolidado</h3><span>Calculado pela API</span></div><table className="detail-table"><tbody>{rows.map(([label, amount, extra]) => <tr key={String(label)}><th>{label}</th><td>{brl(amount)}{extra ? ` · comissão ${brl(extra)}` : ""}</td></tr>)}<tr><th>Total investido</th><td><strong>{brl(data?.totalInvested)}</strong></td></tr><tr><th>Total previsto com pendências</th><td><strong>{brl(data?.plannedCostTotal)}</strong></td></tr><tr><th>Capital próprio investido</th><td><strong>{brl(data?.capitalInvested)}</strong></td></tr><tr><th>Venda</th><td>{brl(data?.saleAmount)}</td></tr><tr><th>Resultado líquido</th><td><strong>{brl(data?.netProfit)}</strong></td></tr><tr><th>ROI</th><td>{Number(data?.roi ?? 0).toFixed(2)}%</td></tr></tbody></table></section>;
+    return <section className="panel operation-panel"><div className="panel-title"><h3>Financeiro consolidado</h3><span>Calculado pela API</span></div><table className="detail-table"><tbody>{rows.map(([label, amount]) => <tr key={String(label)}><th>{label}</th><td>{brl(amount)}</td></tr>)}<tr><th>Total investido</th><td><strong>{brl(data?.costTotal)}</strong></td></tr><tr><th>Total previsto com pendências</th><td><strong>{brl(data?.plannedCostTotal)}</strong></td></tr><tr><th>Venda</th><td>{brl(data?.sale)}</td></tr><tr><th>Resultado líquido</th><td><strong>{brl(data?.netProfit)}</strong></td></tr><tr><th>ROI</th><td>{Number(data?.roi ?? 0).toFixed(2)}%</td></tr></tbody></table></section>;
   }
 
   if (tab === "documents") {
