@@ -12,6 +12,11 @@ test("routes only explicit Phase 10 targets to isolated local APIs", () => {
   assert.equal(resolveApiBaseUrl("phase10", "go", "localhost", "hml"), "http://127.0.0.1:3332");
 });
 
+test("uses the same-origin API for the VPS regardless of the stored environment", () => {
+  assert.equal(resolveApiBaseUrl("vps", undefined, "app.example", "prd"), "/api");
+  assert.equal(resolveApiBaseUrl("vps", undefined, "app.example", "hml"), "/api");
+});
+
 test("refuses Phase 10 mode without a valid local API target", () => {
   assert.throws(() => resolveApiBaseUrl("phase10", undefined, "localhost", "prd"), /VITE_PHASE10_API_TARGET/);
   assert.throws(() => resolveApiBaseUrl("phase10", "prd", "localhost", "prd"), /VITE_PHASE10_API_TARGET/);

@@ -11,23 +11,31 @@ export const environmentConfig: Record<
 };
 
 export const isPhase10Test = import.meta.env.MODE === "phase10";
+export const isVps = import.meta.env.MODE === "vps";
+export const isFixedEnvironment = isPhase10Test || isVps;
 const phase10ApiTarget = import.meta.env.VITE_PHASE10_API_TARGET;
 const phase10ApiLabel =
   phase10ApiTarget === "nestjs" ? "NestJS" : phase10ApiTarget === "go" ? "Go" : "";
 
 export const getEnvironment = (): AppEnvironment =>
-  isPhase10Test
+  isFixedEnvironment
     ? "prd"
     : (localStorage.getItem("environment") as AppEnvironment) || "prd";
 export const setEnvironment = (environment: AppEnvironment) => {
-  if (!isPhase10Test) localStorage.setItem("environment", environment);
+  if (!isFixedEnvironment) localStorage.setItem("environment", environment);
 };
 export const getTokenKey = (environment = getEnvironment()) =>
-  isPhase10Test ? `token_phase10_${phase10ApiTarget}` : `token_${environment}`;
+  isPhase10Test
+    ? `token_phase10_${phase10ApiTarget}`
+    : isVps
+      ? "token_vps"
+      : `token_${environment}`;
 export const getEnvironmentLabel = (environment = getEnvironment()) =>
   isPhase10Test
     ? `Teste local — API ${phase10ApiLabel}`
-    : environmentConfig[environment].label;
+    : isVps
+      ? "Produção"
+      : environmentConfig[environment].label;
 
 const apiHost = window.location.hostname;
 export const api = axios.create({

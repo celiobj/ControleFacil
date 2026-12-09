@@ -4,6 +4,10 @@ const phase10ApiUrls = {
 };
 
 export function resolveApiBaseUrl(mode, phase10Target, hostname, environment) {
+  if (mode === "vps") {
+    return "/api";
+  }
+
   if (mode === "phase10") {
     const targetUrl = phase10ApiUrls[phase10Target];
     if (!targetUrl) {
