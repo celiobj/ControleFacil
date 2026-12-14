@@ -1,0 +1,75 @@
+name: Build encrypted VPS test images
+
+on:
+  workflow_dispatch:
+    inputs:
+      age_recipient:
+        description: Public age recipient generated for this test
+        required: true
+        type: string
+      recipient_sha256:
+        description: SHA-256 of the public recipient followed by a newline
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the reviewed source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 89dc1ecab590bc09f25d01fea1917c659ce55332
+          persist-credentials: false
+
+      - name: Verify source and recipient
+        shell: bash
+        env:
+          AGE_RECIPIENT: ${{ inputs.age_recipient }}
+          RECIPIENT_SHA256: ${{ inputs.recipient_sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "89dc1ecab590bc09f25d01fea1917c659ce55332"
+          [[ "$AGE_RECIPIENT" =~ ^age1[0-9a-z]+$ ]]
+          [[ "$RECIPIENT_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]
+          umask 077
+          printf '%s\n' "$AGE_RECIPIENT" > "$RUNNER_TEMP/controlefacil-public.txt"
+          actual="$(sha256sum "$RUNNER_TEMP/controlefacil-public.txt")"
+          test "${actual%% *}" = "${RECIPIENT_SHA256,,}"
+
+      - name: Install age on the ephemeral runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends age
+
+      - name: Build API image
+        run: |
+          docker buildx build --platform linux/amd64 \
+            --build-context migrations=./backend/prisma/migrations \
+            --tag controlefacil-teste-api:89dc1eca --load ./backend-go
+
+      - name: Build frontend image
+        run: |
+          docker buildx build --platform linux/amd64 \
+            --tag controlefacil-teste-web:89dc1eca --load ./frontend
+
+      - name: Encrypt images and report ciphertext checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker save controlefacil-teste-api:89dc1eca controlefacil-teste-web:89dc1eca |
+            age -R "$RUNNER_TEMP/controlefacil-public.txt" -o "$RUNNER_TEMP/controlefacil-images.tar.age"
+          sha256sum "$RUNNER_TEMP/controlefacil-images.tar.age"
+
+      - name: Upload encrypted artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: controlefacil-test-images-encrypted
+          path: ${{ runner.temp }}/controlefacil-images.tar.age
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

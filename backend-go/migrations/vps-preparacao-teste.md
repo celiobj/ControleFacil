@@ -45,10 +45,11 @@ autoritativos; identificar registros existentes e possíveis wildcards.
   para Go privado. Remover o prefixo `/api` no proxy: as rotas Go começam em
   `/auth`, `/users`, `/properties` etc. Garantir que `/api` sem barra não
   caia no fallback SPA. Definir limites de upload e timeouts adequados.
-* Criar um modo de build explícito para o frontend utilizar somente `/api`;
-  atualmente o resolver constrói `http://<host>:3000` ou `:3001`, inclusive
-  em HTTPS. Não mudar os modos locais existentes. Testar refresh SPA, login,
-  chamadas e download, inclusive sem mixed content.
+* O modo de build `vps` usa `/api` na mesma origem; o Nginx encaminha `/api/`
+  ao Go sem o prefixo e responde 404 para `/api` sem barra. Para gerar o
+  frontend localmente, executar `npm run build --prefix frontend -- --mode vps`.
+  Os modos locais PRD e HML mantêm os destinos existentes. Testar futuramente
+  refresh SPA, login, chamadas e download, inclusive sem mixed content.
 * API e PostgreSQL sem publicação de portas públicas; rede interna dedicada,
   banco e usuário próprios do Controle Fácil, upload persistente e permissão
   mínima. Se PostgreSQL 17 for compartilhado, isolar banco, papéis, backups e
