@@ -184,21 +184,13 @@ jobs:
         with:
           ref: ${{ needs.revision.outputs.sha }}
           persist-credentials: false
-      - name: Conferir commit e determinar tag latest
-        id: revision
+      - name: Conferir commit integrado
         env:
-          GH_TOKEN: ${{ github.token }}
           MERGED_SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
           set -euo pipefail
           [[ "$MERGED_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$(git rev-parse HEAD)" = "$MERGED_SHA"
-          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
-          if [ "$main_sha" = "$MERGED_SHA" ]; then
-            echo "latest=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "latest=false" >> "$GITHUB_OUTPUT"
-          fi
       - name: Configurar Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Autenticar no GHCR
@@ -215,7 +207,6 @@ jobs:
           flavor: latest=false
           tags: |
             type=raw,value=${{ github.event.pull_request.merge_commit_sha }}
-            type=raw,value=latest,enable=${{ steps.revision.outputs.latest == 'true' }}
           labels: |
             org.opencontainers.image.revision=${{ github.event.pull_request.merge_commit_sha }}
       - name: Publicar imagem Go
@@ -236,7 +227,6 @@ jobs:
           flavor: latest=false
           tags: |
             type=raw,value=${{ github.event.pull_request.merge_commit_sha }}
-            type=raw,value=latest,enable=${{ steps.revision.outputs.latest == 'true' }}
           labels: |
             org.opencontainers.image.revision=${{ github.event.pull_request.merge_commit_sha }}
       - name: Publicar imagem frontend

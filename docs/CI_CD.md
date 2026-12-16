@@ -53,18 +53,15 @@ ghcr.io/celiobj/controlefacil-web:<SHA-completo>
 ```
 
 O SHA completo é o commit integrado e validado; também é gravado na label OCI
-`org.opencontainers.image.revision`. A tag `latest` é atribuída quando, no
-início do job de publicação, a ponta de `main` ainda coincide com esse commit.
-Publicações são serializadas, com até 100 jobs na fila, para reduzir corridas
-entre execuções. A ordem da fila é a de chegada dos jobs, não necessariamente
-a dos merges.
+`org.opencontainers.image.revision`. Não é publicada uma tag mutável `latest`:
+uma execução atrasada poderia atualizá-la depois que `main` avançasse. Use a
+tag SHA para selecionar uma versão exata.
 
-`latest` é uma conveniência, não uma garantia de que o commit continue sendo
-a ponta atual: `main` pode avançar durante o build, ou a validação/publicação
-mais recente pode falhar. A publicação das duas imagens não é atômica; uma
-falha pode deixar apenas uma atualizada. Confira as duas tags de SHA antes de
-usá-las juntas e consulte o resultado do job. Se necessário, reexecute os jobs
-com falha no GitHub Actions. A publicação não implica deploy.
+Publicações são serializadas, com até 100 jobs na fila, para reduzir corridas
+entre execuções. A publicação das duas imagens não é atômica; uma falha pode
+deixar apenas uma atualizada. Confira as duas tags de SHA antes de usá-las
+juntas e consulte o resultado do job. Se necessário, reexecute os jobs com
+falha no GitHub Actions. A publicação não implica deploy.
 
 O workflow usa `GITHUB_TOKEN`, Buildx, Docker Metadata Action e Docker Build
 Push Action. Não há SSH, acesso à VPS ou etapa de deploy. O workflow manual
@@ -118,7 +115,6 @@ docker image inspect ghcr.io/celiobj/controlefacil-web:<SHA-completo> \
   --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}'
 ```
 
-As tags `latest` também podem ser baixadas, observadas as limitações acima.
 Consulte a aba **Actions** e o PR correspondente para identificar a execução
 que validou e publicou um SHA.
 
