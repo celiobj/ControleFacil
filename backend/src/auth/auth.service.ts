@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  BadRequestException,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -8,6 +9,8 @@ import { Prisma } from "@prisma/client";
 import { JwtService } from "@nestjs/jwt";
 import { PrismaService } from "../prisma.service";
 import * as bcrypt from "bcryptjs";
+
+const dummyPasswordHash = bcrypt.hashSync("dummy-login-password", 10);
 
 @Injectable()
 export class AuthService {
@@ -20,16 +23,14 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
     });
-    if (
-      !user ||
-      !user.active ||
-      !(await bcrypt.compare(password, user.passwordHash))
-    )
+    const passwordMatches = await bcrypt.compare(password, user?.passwordHash ?? dummyPasswordHash);
+    if (!user || !user.active || !passwordMatches)
       throw new UnauthorizedException("Credenciais inválidas");
     const accessToken = await this.jwt.signAsync({
       sub: user.id,
       email: user.email,
       role: user.role,
+      session_version: user.sessionVersion,
     });
     return {
       accessToken,
@@ -46,6 +47,9 @@ export class AuthService {
     email: string;
     password: string;
   }) {
+    if (Array.from(data.password).length < 8 || Buffer.byteLength(data.password, "utf8") > 72) {
+      throw new BadRequestException("Senha inválida");
+    }
     const passwordHash = await bcrypt.hash(data.password, 10);
     try {
       return await this.prisma.user.create({

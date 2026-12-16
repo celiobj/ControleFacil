@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import {
   CartesianGrid,
   Line,
@@ -11,6 +11,8 @@ import {
   YAxis,
 } from "recharts";
 import { api } from "./api";
+import PropertyOperationTab from "./PropertyOperationTab";
+import SimulationPage from "./SimulationPage";
 
 const brl = (value: unknown) =>
   Number(value ?? 0).toLocaleString("pt-BR", {
@@ -22,6 +24,11 @@ const date = (value?: string) =>
   value
     ? value.slice(0, 10).split("-").reverse().join("/")
     : "-";
+
+const appraisalFromNotes = (notes?: string | null) => {
+  const match = notes?.match(/Valor de avalia[çc][ãa]o:\s*R\$\s*([\d.]+(?:,\d+)?)/i);
+  return match ? Number(match[1].replace(/\./g, "").replace(",", ".")) : 0;
+};
 
 const negotiationTypeLabel: Record<string, string> = {
   LEILAO_SFI: "Leilão SFI",
@@ -54,9 +61,31 @@ const statusLabels: Record<string, string> = {
   CANCELADO: "Cancelado",
 };
 
+const workspaceTabs = [
+  ["summary", "Resumo"],
+  ["acquisition", "Aquisição"],
+  ["regularization", "Regularização"],
+  ["possession", "Posse"],
+  ["renovation", "Reforma"],
+  ["expenses", "Despesas"],
+  ["documents", "Documentos"],
+  ["sale", "Venda"],
+  ["financial", "Financeiro"],
+  ["scenarios", "Cenários"],
+  ["timeline", "Timeline"],
+  ["checklist", "Checklist"],
+  ["simulation", "Simulação"],
+] as const;
+
 export default function PropertyDetailPage() {
   const { propertyId } = useParams();
+  const location = useLocation();
   const [activeTab, setActiveTab] = useState<"details" | "timeline">("details");
+  const pathParts = location.pathname.split("/").filter(Boolean);
+  const requestedTab = pathParts[pathParts.length - 1];
+  const operationTab = workspaceTabs.some(([id]) => id === requestedTab)
+    ? requestedTab!
+    : "summary";
   const { data: property, isLoading, isError } = useQuery({
     queryKey: ["property", propertyId],
     queryFn: async () => (await api.get(`/properties/${propertyId}`)).data,
@@ -91,9 +120,22 @@ export default function PropertyDetailPage() {
           <h1>{property.title}</h1>
           <p className="muted">{property.code} · {property.neighborhood}, {property.city}</p>
         </div>
-        <Link className="secondary" to={`/properties/${property.id}/checklist`}>Checklist</Link>
       </div>
 
+      <nav className="detail-tabs operation-tabs" role="tablist" aria-label="Etapas da operação">
+        {workspaceTabs.map(([id, label]) => {
+          const path = id === "summary" ? `/properties/${property.id}` : `/properties/${property.id}/${id}`;
+          return <Link
+            key={id}
+            className={operationTab === id ? "detail-tab active" : "detail-tab"}
+            to={path}
+            role="tab"
+            aria-selected={operationTab === id}
+          >{label}</Link>;
+        })}
+      </nav>
+
+      {operationTab === "summary" ? <>
       <div className="detail-tabs" role="tablist" aria-label="Visualizações do imóvel">
         <button
           id="property-details-tab"
@@ -145,8 +187,8 @@ export default function PropertyDetailPage() {
 
       <section className="panel detail-table-panel">
         <div className="panel-title"><h3>Despesas</h3><span>{property.expenses.length} lançamentos</span></div>
-        {property.expenses.length ? <table><thead><tr><th>Data</th><th>Categoria</th><th>Descrição</th><th>Valor</th><th>Observações</th></tr></thead><tbody>
-          {property.expenses.map((expense: any) => <tr key={expense.id}><td>{date(expense.date)}</td><td>{expense.category}</td><td>{expense.description}</td><td>{brl(expense.amount)}</td><td>{valueOrDash(expense.notes)}</td></tr>)}
+        {property.expenses.length ? <table><thead><tr><th>Data</th><th>Categoria</th><th>Descrição</th><th>Valor</th><th>Situação</th><th>Observações</th></tr></thead><tbody>
+          {property.expenses.map((expense: any) => <tr key={expense.id}><td>{date(expense.date)}</td><td>{expense.category}</td><td>{expense.description}</td><td>{brl(expense.amount)}</td><td>{expense.status === "PENDENTE" ? "Pendente" : "Efetivada"}</td><td>{valueOrDash(expense.notes)}</td></tr>)}
         </tbody></table> : <p className="empty-state">Nenhuma despesa registrada para este imóvel.</p>}
       </section>
 
@@ -222,6 +264,12 @@ export default function PropertyDetailPage() {
           </ol>
         </> : <p className="empty-state">Ainda não há alterações de status registradas para este imóvel.</p>}
       </section>}
+      </> : operationTab === "simulation" ? <SimulationPage
+        key={property.id}
+        initialMarketValue={appraisalFromNotes(property.notes) || Number(auction?.appraisalValue ?? 0)}
+        initialPurchaseValue={Number(auction?.auctionValue ?? 0)}
+        launchedExpenses={(property.expenses ?? []).reduce((sum: number, expense: any) => sum + Number(expense.amount ?? 0), 0)}
+      /> : <PropertyOperationTab tab={operationTab} property={property} />}
     </>
   );
 }

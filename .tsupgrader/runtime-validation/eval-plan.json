@@ -1,0 +1,76 @@
+{
+  "generatedAt": "2026-12-08T19:00:00Z",
+  "generatedOnPlatform": "win32",
+  "projectType": "webapp",
+  "setup": [
+    {
+      "command": "npm",
+      "args": ["ci"]
+    },
+    {
+      "command": "npm",
+      "args": ["ci"],
+      "cwd": "frontend"
+    },
+    {
+      "command": "npm",
+      "args": ["ci"],
+      "cwd": "backend"
+    }
+  ],
+  "assertions": [
+    {
+      "name": "frontend-builds",
+      "kind": "process",
+      "command": "npm",
+      "args": ["run", "build", "--prefix", "frontend"],
+      "verificationMethod": "exit-code",
+      "expected": "0",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "nestjs-builds",
+      "kind": "process",
+      "command": "npm",
+      "args": ["run", "build", "--prefix", "backend"],
+      "verificationMethod": "exit-code",
+      "expected": "0",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "tests-pass",
+      "kind": "process",
+      "command": "npm",
+      "args": ["test"],
+      "verificationMethod": "test-results",
+      "expected": "0",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "test-frontend-serves-api-module",
+      "kind": "http-probe",
+      "startCommand": "npm",
+      "startArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "frontend",
+        "--",
+        "--mode",
+        "phase10",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "5174",
+        "--strictPort"
+      ],
+      "env": {
+        "VITE_PHASE10_API_TARGET": "nestjs"
+      },
+      "url": "http://127.0.0.1:5174/src/api.ts",
+      "verificationMethod": "http-status",
+      "expected": "200",
+      "timeoutSeconds": 120
+    }
+  ]
+}

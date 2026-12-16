@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, environmentConfig, getEnvironment, getTokenKey, setEnvironment, Property, CaixaPropertyImport, AppEnvironment } from './api';
-import ChecklistPage from './ChecklistPage';
+import { api, canWrite, getUserRole, getEnvironment, getEnvironmentLabel, getTokenKey, isPhase10Test, isFixedEnvironment, setEnvironment, Property, CaixaPropertyImport, AppEnvironment } from './api';
 import SimulationPage from './SimulationPage';
 import PartnersPage from './PartnersPage';
 import PurchaseTransaction from './PurchaseTransaction';
@@ -19,7 +18,7 @@ const brl = (value: number) => value.toLocaleString('pt-BR', { style: 'currency'
 const date = (value?: string | null) => value ? new Date(value).toISOString().slice(0, 10).split('-').reverse().join('/') : '-';
 function Login({ onLogin }: { onLogin: () => void }) {
 	const [email, setEmail] = useState('admin@admin.com');
-	const [password, setPassword] = useState('Admin@123');
+  const [password, setPassword] = useState('');
 	const [environment, setSelectedEnvironment] = useState<AppEnvironment>(getEnvironment());
 	const [error, setError] = useState('');
 	const submit = async (event: React.FormEvent) => {
@@ -31,10 +30,10 @@ function Login({ onLogin }: { onLogin: () => void }) {
 			localStorage.setItem(getTokenKey(environment), response.data.accessToken);
 			onLogin();
 		} catch {
-			setError(`Não foi possível entrar na ${environmentConfig[environment].label}.`);
+			setError(`Não foi possível entrar na ${getEnvironmentLabel(environment)}.`);
 		}
 	};
-	return <main className="login"><div className="login-panel"><div className="brand-mark">CF</div><p className="eyebrow">GESTÃO DE OPERAÇÕES</p><h1>Controle Fácil</h1><p className="muted">Do arremate ao resultado, uma visão clara do seu patrimônio.</p><form onSubmit={submit}><label>Ambiente<select value={environment} onChange={e => setSelectedEnvironment(e.target.value as AppEnvironment)}><option value="hml">Homologação</option><option value="prd">Produção local</option></select></label><label>E-mail<input autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} type="email" /></label><label>Senha<input autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} type="password" /></label>{error && <p className="error">{error}</p>}<button className="primary">Entrar no sistema</button><p className="auth-switch">Ainda não tem acesso? <Link to="/register">Criar usuário</Link></p></form></div></main>;
+	return <main className="login"><div className="login-panel"><div className="brand-mark">CF</div><p className="eyebrow">GESTÃO DE OPERAÇÕES</p><h1>Controle Fácil</h1><p className="muted">Do arremate ao resultado, uma visão clara do seu patrimônio.</p>{isPhase10Test && <p className="environment-badge environment-test" role="status">{getEnvironmentLabel()}</p>}<form onSubmit={submit}>{!isFixedEnvironment && <label>Ambiente<select value={environment} onChange={e => setSelectedEnvironment(e.target.value as AppEnvironment)}><option value="hml">Homologação</option><option value="prd">Produção local</option></select></label>}<label>E-mail<input autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} type="email" /></label><label>Senha<input autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} type="password" /></label>{error && <p className="error">{error}</p>}<button className="primary">Entrar no sistema</button><p className="auth-switch">Ainda não tem acesso? <Link to="/register">Criar usuário</Link></p></form></div></main>;
 }
 function Register({ onLogin, authenticated = false }: { onLogin: () => void; authenticated?: boolean }) {
 	const [name, setName] = useState('');
@@ -56,7 +55,7 @@ function Register({ onLogin, authenticated = false }: { onLogin: () => void; aut
 		setIsSubmitting(true);
 		if (!authenticated) setEnvironment(environment);
 		try {
-			await api.post('/auth/register', { name: name.trim(), email: email.trim(), password });
+			await api.post(authenticated ? '/users' : '/auth/register', { name: name.trim(), email: email.trim(), password });
 			if (authenticated) {
 				setSuccess('Usuário criado com sucesso.');
 				setName('');
@@ -70,22 +69,95 @@ function Register({ onLogin, authenticated = false }: { onLogin: () => void; aut
 			onLogin();
 			navigate('/');
 		} catch (requestError: any) {
-			setError(requestError.response?.status === 409
+			const status = requestError.response?.status;
+			setError(status === 409
 				? 'Este e-mail já está cadastrado.'
-				: `Não foi possível criar a conta na ${environmentConfig[environment].label}.`);
+				: status === 403
+					? authenticated
+						? 'Somente administradores podem criar usuários.'
+						: 'O cadastro público está desabilitado. Solicite acesso a um administrador.'
+					: `Não foi possível criar a conta na ${getEnvironmentLabel(environment)}.`);
 		} finally {
 			setIsSubmitting(false);
 		}
 	};
-	return <main className={`auth-screen${authenticated ? ' embedded-auth-screen' : ''}`}><section className="auth-panel"><div className="auth-brand"><span>CF</span><p className="eyebrow">GESTÃO DE OPERAÇÕES</p></div><div className="auth-heading"><h1>{authenticated ? 'Criar usuário' : 'Novo acesso'}</h1><p>{authenticated ? 'Cadastre um novo acesso ao sistema.' : 'Crie seu usuário para acompanhar as operações.'}</p></div><form className="auth-form" onSubmit={submit}>{!authenticated && <label>Ambiente<select value={environment} onChange={event => setSelectedEnvironment(event.target.value as AppEnvironment)}><option value="hml">Homologação</option><option value="prd">Produção local</option></select></label>}<label>Nome completo<input autoComplete="name" required maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label><label>E-mail<input autoComplete="email" required type="email" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} /></label><label>Senha<input autoComplete="new-password" required minLength={8} type="password" value={password} onChange={event => setPassword(event.target.value)} /></label><label>Confirmar senha<input autoComplete="new-password" required minLength={8} type="password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} /></label>{error && <p className="auth-error" role="alert">{error}</p>}{success && <p className="auth-success" role="status">{success}</p>}<button className="primary" disabled={isSubmitting}>{isSubmitting ? 'Criando usuário...' : 'Criar usuário'}</button></form>{!authenticated && <p className="auth-switch">Já tem acesso? <Link to="/login">Entrar</Link></p>}</section></main>;
+	return <main className={`auth-screen${authenticated ? ' embedded-auth-screen' : ''}`}><section className="auth-panel"><div className="auth-brand"><span>CF</span><p className="eyebrow">GESTÃO DE OPERAÇÕES</p></div><div className="auth-heading"><h1>{authenticated ? 'Criar usuário' : 'Novo acesso'}</h1><p>{authenticated ? 'Cadastre um novo acesso ao sistema.' : 'Crie seu usuário para acompanhar as operações.'}</p></div>{!authenticated && isPhase10Test && <p className="environment-badge environment-test" role="status">{getEnvironmentLabel()}</p>}<form className="auth-form" onSubmit={submit}>{!authenticated && !isFixedEnvironment && <label>Ambiente<select value={environment} onChange={event => setSelectedEnvironment(event.target.value as AppEnvironment)}><option value="hml">Homologação</option><option value="prd">Produção local</option></select></label>}<label>Nome completo<input autoComplete="name" required maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label><label>E-mail<input autoComplete="email" required type="email" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} /></label><label>Senha<input autoComplete="new-password" required minLength={8} type="password" value={password} onChange={event => setPassword(event.target.value)} /></label><label>Confirmar senha<input autoComplete="new-password" required minLength={8} type="password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} /></label>{error && <p className="auth-error" role="alert">{error}</p>}{success && <p className="auth-success" role="status">{success}</p>}<button className="primary" disabled={isSubmitting}>{isSubmitting ? 'Criando usuário...' : 'Criar usuário'}</button></form>{!authenticated && <p className="auth-switch">Já tem acesso? <Link to="/login">Entrar</Link></p>}</section></main>;
 }
 function Shell({ children }: { children: React.ReactNode }) {
 	const navigate = useNavigate();
 	const environment = getEnvironment();
 	const [userMenuOpen, setUserMenuOpen] = useState(false);
-	return <div className="shell"><aside><div className="brand"><span>CF</span><strong>controle fácil</strong></div><p className="workspace">PAINEL OPERACIONAL</p><div className={`environment-badge environment-${environment}`}>{environmentConfig[environment].label}</div><nav>{menu.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'}>{label}</NavLink>)}<div className="operations-submenu"><span>Operações</span><div className="operations-children"><NavLink to="/operations/purchases">Compra</NavLink><NavLink to="/operations/expenses">Despesas</NavLink><NavLink to="/operations/sales">Venda</NavLink><NavLink to="/operations/simulation">Simulação</NavLink></div></div><NavLink to="/reports">Relatórios</NavLink></nav><button className="logout" onClick={() => { localStorage.removeItem(getTokenKey()); navigate('/login'); }}>Sair</button></aside><section className="content"><header><div><span className="eyebrow">PORTFÓLIO IMOBILIÁRIO</span><h2>Bom dia, administrador</h2></div><button className="avatar" type="button" aria-label="Abrir menu do usuário" aria-haspopup="dialog" aria-expanded={userMenuOpen} onClick={() => setUserMenuOpen(true)}>AD</button></header>{children}</section>{userMenuOpen && <><button className="user-menu-backdrop" aria-label="Fechar menu do usuário" onClick={() => setUserMenuOpen(false)} /><section className="user-drawer" role="dialog" aria-modal="true" aria-labelledby="user-drawer-title"><div className="user-drawer-header"><div><span className="eyebrow">CONTA</span><h2 id="user-drawer-title">Menu do usuário</h2></div><button className="user-drawer-close" type="button" aria-label="Fechar menu" onClick={() => setUserMenuOpen(false)}><CloseOutlinedIcon /></button></div><Link className="user-menu-link" to="/users/new" onClick={() => setUserMenuOpen(false)}><PersonAddAlt1OutlinedIcon fontSize="small" /><span>Criar usuário</span></Link></section></>}</div>;
+	return <div className="shell"><aside><div className="brand"><span>CF</span><strong>controle fácil</strong></div><p className="workspace">PAINEL OPERACIONAL</p><div className={`environment-badge ${isPhase10Test ? 'environment-test' : `environment-${environment}`}`}>{getEnvironmentLabel(environment)}</div><nav>{menu.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'}>{label}</NavLink>)}<div className="operations-submenu"><span>Operações</span><div className="operations-children"><NavLink to="/operations/purchases">Compra</NavLink><NavLink to="/operations/expenses">Despesas</NavLink><NavLink to="/operations/sales">Venda</NavLink><NavLink to="/operations/simulation">Simulação</NavLink></div></div><NavLink to="/reports">Relatórios</NavLink></nav><button className="logout" onClick={() => { localStorage.removeItem(getTokenKey()); navigate('/login'); }}>Sair</button></aside><section className="content"><header><div><span className="eyebrow">PORTFÓLIO IMOBILIÁRIO</span><h2>Bom dia, administrador</h2></div><button className="avatar" type="button" aria-label="Abrir menu do usuário" aria-haspopup="dialog" aria-expanded={userMenuOpen} onClick={() => setUserMenuOpen(true)}>AD</button></header>{children}</section>{userMenuOpen && <><button className="user-menu-backdrop" aria-label="Fechar menu do usuário" onClick={() => setUserMenuOpen(false)} /><section className="user-drawer" role="dialog" aria-modal="true" aria-labelledby="user-drawer-title"><div className="user-drawer-header"><div><span className="eyebrow">CONTA</span><h2 id="user-drawer-title">Menu do usuário</h2></div><button className="user-drawer-close" type="button" aria-label="Fechar menu" onClick={() => setUserMenuOpen(false)}><CloseOutlinedIcon /></button></div>{getUserRole() === 'ADMIN' && <Link className="user-menu-link" to="/users/new" onClick={() => setUserMenuOpen(false)}><PersonAddAlt1OutlinedIcon fontSize="small" /><span>Criar usuário</span></Link>}</section></>}</div>;
 }
-function Dashboard() { const { data, isLoading } = useQuery({ queryKey: ['dashboard'], queryFn: async () => (await api.get('/dashboard')).data }); if (isLoading) return <p>Carregando painel...</p>; const cards = [['Total investido', data?.totalInvested ?? 0], ['Total vendido', data?.totalSold ?? 0], ['Lucro acumulado', data?.accumulatedProfit ?? 0]]; const chart = data?.operations?.map((item: any) => ({ name: item.code, lucro: item.netProfit })) ?? []; return <><div className="section-heading"><div><p className="eyebrow">RESUMO EXECUTIVO</p><h1>Visão geral</h1></div><span className="date-chip">Atualizado agora</span></div><div className="cards">{cards.map(([label, value]) => <article className="metric" key={label as string}><span>{label}</span><strong>{brl(value as number)}</strong></article>)}<article className="metric accent"><span>ROI médio</span><strong>{(data?.averageRoi ?? 0).toFixed(1)}%</strong></article></div><div className="grid"><article className="panel chart-panel"><div className="panel-title"><h3>Resultado por operação</h3><span>Lucro líquido</span></div><ResponsiveContainer width="100%" height={260}><BarChart data={chart}><XAxis dataKey="name"/><YAxis/><Tooltip formatter={(v) => brl(Number(v))}/><Bar dataKey="lucro" fill="#e36b3d" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></article><article className="panel"><div className="panel-title"><h3>Status do portfólio</h3><span>{data?.propertyCount ?? 0} imóveis</span></div>{Object.entries(data?.byStatus ?? {}).map(([key, value]) => <div className="status-row" key={key}><span>{key.replaceAll('_',' ')}</span><strong>{value as number}</strong></div>)}</article></div></>; }
+function Dashboard() {
+  const { data, isLoading } = useQuery({
+    queryKey: ["dashboard"],
+    queryFn: async () => (await api.get("/dashboard")).data,
+  });
+  if (isLoading) return <p>Carregando painel...</p>;
+  const cards = [
+    ["Total investido", data?.totalInvested ?? 0],
+    ["Total vendido", data?.totalSold ?? 0],
+    ["Lucro acumulado", data?.accumulatedProfit ?? 0],
+    ["Lucro previsto (conservador)", data?.projectedProfit ?? 0],
+  ] as const;
+  const chart =
+    data?.operations?.map((item: any) => ({
+      name: item.code,
+      lucro: item.netProfit,
+    })) ?? [];
+  return (
+    <>
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">RESUMO EXECUTIVO</p>
+          <h1>Visão geral</h1>
+        </div>
+        <span className="date-chip">Atualizado agora</span>
+      </div>
+      <div className="cards">
+        {cards.map(([label, value]) => (
+          <article className="metric" key={label}>
+            <span>{label}</span>
+            <strong>{brl(value)}</strong>
+          </article>
+        ))}
+        <article className="metric accent">
+          <span>ROI médio</span>
+          <strong>{(data?.averageRoi ?? 0).toFixed(1)}%</strong>
+        </article>
+      </div>
+      <div className="grid">
+        <article className="panel chart-panel">
+          <div className="panel-title">
+            <h3>Resultado por operação</h3>
+            <span>Lucro líquido</span>
+          </div>
+          <ResponsiveContainer width="100%" height={260}>
+            <BarChart data={chart}>
+              <XAxis dataKey="name" />
+              <YAxis />
+              <Tooltip formatter={(value) => brl(Number(value))} />
+              <Bar dataKey="lucro" fill="#e36b3d" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </article>
+        <article className="panel">
+          <div className="panel-title">
+            <h3>Status do portfólio</h3>
+            <span>{data?.propertyCount ?? 0} imóveis</span>
+          </div>
+          {Object.entries(data?.byStatus ?? {}).map(([key, value]) => (
+            <div className="status-row" key={key}>
+              <span>{key.replaceAll("_", " ")}</span>
+              <strong>{value as number}</strong>
+            </div>
+          ))}
+        </article>
+      </div>
+    </>
+  );
+}
 const emptyProperty = {
   title: "",
   type: "APARTAMENTO",
@@ -106,6 +178,7 @@ const emptyProperty = {
   notes: "",
 };
 function Properties() {
+  const writable = canWrite();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { data, isLoading } = useQuery({
@@ -123,7 +196,8 @@ function Properties() {
   const properties: Property[] = data?.data ?? [];
   const normalizedSearch = search.trim().toLocaleLowerCase();
   const visibleProperties = properties.filter((item) =>
-    (!statusFilter || item.status === statusFilter) &&
+    item.status !== "CANCELADO" &&
+      (!statusFilter || item.status === statusFilter) &&
       [item.code, item.title, item.city, item.neighborhood].some((value) =>
         value?.toLocaleLowerCase().includes(normalizedSearch),
       ),
@@ -232,7 +306,7 @@ function Properties() {
           <p className="eyebrow">ATIVOS</p>
           <h1>Imóveis</h1>
         </div>
-        <button
+        {writable && <button
           className="primary small"
           onClick={() => {
             setForm(emptyProperty);
@@ -243,7 +317,7 @@ function Properties() {
           }}
         >
           + Novo imóvel
-        </button>
+        </button>}
       </div>
       {feedback && (
         <p
@@ -258,7 +332,7 @@ function Properties() {
           {feedback}
         </p>
       )}
-      {open && (
+      {writable && open && (
         <form className="panel property-form" onSubmit={submit}>
           <div className="panel-title">
             <h3>{editingId ? "Editar imóvel" : "Novo imóvel"}</h3>
@@ -489,7 +563,6 @@ function Properties() {
             <option value="REFORMA">Reforma</option>
             <option value="PRONTO_PARA_VENDA">Pronto para venda</option>
             <option value="VENDIDO">Vendido</option>
-            <option value="CANCELADO">Cancelado</option>
           </select>
         </div>
         {isLoading ? (
@@ -543,7 +616,7 @@ function Properties() {
                   </td>
                   <td>{date(item.negotiationDeadline)}</td>
                   <td>
-                    <div className="row-actions">
+                    {writable && <div className="row-actions">
                       <button
                         className="table-action"
                         onClick={() =>
@@ -559,7 +632,7 @@ function Properties() {
                       >
                         Excluir
                       </button>
-                    </div>
+                    </div>}
                   </td>
                 </tr>
               ))}
@@ -614,5 +687,5 @@ function Checklist() {
 	return <><div className="section-heading"><div><p className="eyebrow">ACOMPANHAMENTO DO IMÓVEL</p><h1>Checklist</h1></div><span className="date-chip">{data?.progress?.percentage ?? 0}% concluído</span></div><div className="panel checklist-summary"><div><strong>{data?.progress?.completed ?? 0} de {data?.progress?.total ?? 0}</strong><span> etapas concluídas</span></div><div className="progress-track"><div className="progress-value" style={{ width: `${data?.progress?.percentage ?? 0}%` }} /></div></div>{groups.map(([category, items]) => <section className="checklist-group" key={category}><div className="panel-title"><h3>{category}</h3><span>{items.filter(item => item.status === 'CONCLUIDO').length}/{items.length}</span></div><div className="panel checklist-items">{items.map(item => <div className="checklist-item" key={item.id}><div className="checklist-main"><input type="checkbox" checked={item.status === 'CONCLUIDO'} onChange={event => updateMutation.mutate({ id: item.id, payload: { status: event.target.checked ? 'CONCLUIDO' : 'PENDENTE' } })} /><div><strong>{item.title}</strong><p>{item.description}</p></div></div><select value={item.status} onChange={event => updateMutation.mutate({ id: item.id, payload: { status: event.target.value } })}><option value="PENDENTE">Pendente</option><option value="EM_ANDAMENTO">Em andamento</option><option value="CONCLUIDO">Concluído</option><option value="NAO_APLICAVEL">Não aplicável</option></select></div>)}</div></section>)}</>;
 }
 function Reports() { const { data } = useQuery({ queryKey: ['dashboard'], queryFn: async () => (await api.get('/dashboard')).data }); return <><div className="section-heading"><div><p className="eyebrow">ANÁLISES</p><h1>Relatórios</h1></div></div><div className="grid reports"><article className="panel"><h3>Rentabilidade consolidada</h3><p className="big-number">{(data?.averageRoi ?? 0).toFixed(1)}%</p><p className="muted">ROI médio do portfólio vendido</p><button className="secondary">Exportar relatório</button></article><article className="panel"><h3>Operações monitoradas</h3><p className="big-number">{data?.propertyCount ?? 0}</p><p className="muted">imóveis no ciclo de investimento</p><LineChart width={360} height={120} data={data?.operations ?? []}><Line type="monotone" dataKey="netProfit" stroke="#285c58" strokeWidth={3}/></LineChart></article></div></>; }
-function App() { const [logged, setLogged] = useState(Boolean(localStorage.getItem(getTokenKey()))); if (!logged) return <Routes><Route path="/register" element={<Register onLogin={() => setLogged(true)} />} /><Route path="/login" element={<Login onLogin={() => setLogged(true)} />} /><Route path="*" element={<Login onLogin={() => setLogged(true)} />} /></Routes>; return <Shell><Routes><Route path="/" element={<Dashboard />} /><Route path="/users/new" element={<Register onLogin={() => setLogged(true)} authenticated />} /><Route path="/properties" element={<Properties />} /><Route path="/properties/:propertyId" element={<PropertyDetailPage />} /><Route path="/partners" element={<PartnersPage />} /><Route path="/properties/:propertyId/checklist" element={<ChecklistPage />} /><Route path="/operations" element={<Navigate to="/operations/expenses" replace />} /><Route path="/operations/expenses" element={<ExpensesPage />} /><Route path="/operations/purchases" element={<OperationsTransactions mode="purchase" />} /><Route path="/operations/sales" element={<OperationsTransactions mode="sale" />} /><Route path="/operations/simulation" element={<SimulationPage />} /><Route path="/reports" element={<Reports />} /><Route path="*" element={<Navigate to="/" />} /></Routes></Shell>; }
+function App() { const [logged, setLogged] = useState(Boolean(localStorage.getItem(getTokenKey()))); if (!logged) return <Routes><Route path="/register" element={<Register onLogin={() => setLogged(true)} />} /><Route path="/login" element={<Login onLogin={() => setLogged(true)} />} /><Route path="*" element={<Login onLogin={() => setLogged(true)} />} /></Routes>; return <Shell><Routes><Route path="/" element={<Dashboard />} /><Route path="/users/new" element={getUserRole() === 'ADMIN' ? <Register onLogin={() => setLogged(true)} authenticated /> : <Navigate to="/" replace />} /><Route path="/properties" element={<Properties />} /><Route path="/properties/:propertyId" element={<PropertyDetailPage />} /><Route path="/properties/:propertyId/:feature" element={<PropertyDetailPage />} /><Route path="/partners" element={<PartnersPage />} /><Route path="/operations" element={<Navigate to="/operations/expenses" replace />} /><Route path="/operations/expenses" element={<ExpensesPage />} /><Route path="/operations/purchases" element={<OperationsTransactions mode="purchase" />} /><Route path="/operations/sales" element={<OperationsTransactions mode="sale" />} /><Route path="/operations/simulation" element={<SimulationPage />} /><Route path="/reports" element={<Reports />} /><Route path="*" element={<Navigate to="/" />} /></Routes></Shell>; }
 export default App;

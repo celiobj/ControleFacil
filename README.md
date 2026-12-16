@@ -22,7 +22,7 @@ npm run prisma:migrate --prefix backend
 npm run prisma:seed --prefix backend
 ```
 
-O seed cria `admin@admin.com` com senha `Admin@123`. Troque a senha após o primeiro acesso.
+O seed exige `SEED_ADMIN_PASSWORD` no ambiente e cria `admin@admin.com` com essa senha de bootstrap. Nao versione valores de ambiente; troque a senha após o primeiro acesso.
 
 ## Execução
 

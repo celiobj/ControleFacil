@@ -1,0 +1,64 @@
+name: controlefacil
+
+services:
+  database:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: controle_facil
+      POSTGRES_USER: controle_admin
+      POSTGRES_PASSWORD: ${CONTROLE_POSTGRES_ADMIN_PASSWORD:?Set a unique database administrator password}
+    volumes:
+      - database_data:/var/lib/postgresql/data
+    networks:
+      - private
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U controle_admin -d controle_facil"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    profiles: ["app"]
+    build:
+      context: ../../backend-go
+      additional_contexts:
+        migrations: ../../backend/prisma/migrations
+    restart: unless-stopped
+    environment:
+      APP_ENV: prd
+      GO_HOST: 0.0.0.0
+      GO_PORT: "3002"
+      DATABASE_URL: ${CONTROLE_DATABASE_URL:?Set the application database URL securely}
+      JWT_SECRET: ${CONTROLE_JWT_SECRET:?Set a unique JWT secret securely}
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      database:
+        condition: service_healthy
+    networks:
+      - private
+
+  web:
+    profiles: ["app"]
+    build:
+      context: ../../frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+    networks:
+      private:
+      edge:
+        aliases:
+          - controlefacil-web
+
+networks:
+  private:
+    internal: true
+  edge:
+    name: ${CONTROLE_EDGE_NETWORK:-controlefacil_edge}
+
+volumes:
+  database_data:
+  uploads:

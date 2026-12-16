@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, Property } from "./api";
+import { api, canWrite, Property } from "./api";
 
 type Buyer = { id: string; name: string; company?: string };
 type SaleForm = {
   propertyId: string;
   propertySearch: string;
   buyer: string;
+  buyerPartnerId: string;
   saleAmount: string;
   saleDate: string;
   brokerage: string;
@@ -17,6 +18,7 @@ const initialSale: SaleForm = {
   propertyId: "",
   propertySearch: "",
   buyer: "",
+  buyerPartnerId: "",
   saleAmount: "",
   saleDate: new Date().toISOString().slice(0, 10),
   brokerage: "0",
@@ -77,7 +79,7 @@ export default function SaleTransaction() {
       setFeedback("Selecione um imóvel cadastrado.");
       return;
     }
-    if (!buyers.some((buyer) => buyer.name === sale.buyer)) {
+    if (!sale.buyerPartnerId) {
       setFeedback("Selecione um comprador cadastrado.");
       return;
     }
@@ -98,7 +100,7 @@ export default function SaleTransaction() {
           {feedback}
         </p>
       )}
-      <form className="panel" onSubmit={submit}>
+      {canWrite() && <form className="panel" onSubmit={submit}>
         <div className="panel-title">
           <h3>Registrar venda</h3>
           <span>Saída do imóvel</span>
@@ -123,20 +125,22 @@ export default function SaleTransaction() {
           </label>
           <label>
             Comprador *
-            <input
+            <select
               required
-              list="buyer-options"
-              value={sale.buyer}
-              onChange={(event) => update("buyer", event.target.value)}
-              placeholder="Pesquise um comprador cadastrado"
-            />
-            <datalist id="buyer-options">
+              value={sale.buyerPartnerId}
+              onChange={(event) => {
+                const buyer = buyers.find((item) => item.id === event.target.value);
+                update("buyerPartnerId", event.target.value);
+                update("buyer", buyer?.name ?? "");
+              }}
+            >
+              <option value="">Selecione um comprador cadastrado</option>
               {buyers.map((buyer) => (
-                <option value={buyer.name} key={buyer.id}>
+                <option value={buyer.id} key={buyer.id}>
                   {buyer.company || buyer.name}
                 </option>
               ))}
-            </datalist>
+            </select>
           </label>
           <label>
             Valor da venda *
@@ -190,7 +194,7 @@ export default function SaleTransaction() {
         <button className="primary" disabled={mutation.isPending}>
           {mutation.isPending ? "Salvando..." : "Registrar venda"}
         </button>
-      </form>
+      </form>}
     </>
   );
 }

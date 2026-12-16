@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
-import { api } from "./api";
+import { api, canWrite } from "./api";
 
 type Item = {
   id: string;
@@ -9,6 +9,8 @@ type Item = {
   stage: string;
   task: string;
   responsible?: string;
+  responsibleUserId?: string | null;
+  responsibleUser?: { id: string; name: string } | null;
   dueDate?: string;
   status: string;
 };
@@ -23,29 +25,47 @@ const emptyItem = {
   stage: "",
   task: "",
   responsible: "",
+  responsibleUserId: "",
   dueDate: "",
   notes: "",
 };
 export default function ChecklistPage() {
+  const writable = canWrite();
   const { propertyId } = useParams();
   const client = useQueryClient();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["checklist", propertyId],
     queryFn: async () =>
       (await api.get(`/properties/${propertyId}/checklist`)).data,
   });
+  const { data: users = [] } = useQuery<Array<{ id: string; name: string; active: boolean }>>({
+    queryKey: ["users"],
+    queryFn: async () => (await api.get("/users/assignees")).data,
+  });
+  const activeUsers = users.filter((user) => user.active);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(emptyItem);
   const [feedback, setFeedback] = useState("");
   const update = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
-      api.patch(`/checklist/items/${id}`, { status }),
+    mutationFn: ({
+      id,
+      status,
+      responsibleUserId,
+    }: {
+      id: string;
+      status?: string;
+      responsibleUserId?: string | null;
+    }) => api.patch(`/checklist/items/${id}`, { status, responsibleUserId }),
     onSuccess: () =>
       client.invalidateQueries({ queryKey: ["checklist", propertyId] }),
+    onError: () => setFeedback("Não foi possível atualizar o item do checklist."),
   });
   const add = useMutation({
     mutationFn: () =>
-      api.post(`/properties/${propertyId}/checklist/items`, form),
+      api.post(`/properties/${propertyId}/checklist/items`, {
+        ...form,
+        responsibleUserId: form.responsibleUserId || null,
+      }),
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["checklist", propertyId] });
       setForm(emptyItem);
@@ -57,6 +77,16 @@ export default function ChecklistPage() {
   const change = (field: string, value: string) =>
     setForm((current) => ({ ...current, [field]: value }));
   if (isLoading) return <p>Carregando checklist...</p>;
+  if (isError) {
+    return (
+      <section className="panel">
+        <p className="error" role="alert">Não foi possível carregar o checklist deste imóvel.</p>
+        <button className="secondary" type="button" onClick={() => void refetch()}>
+          Tentar novamente
+        </button>
+      </section>
+    );
+  }
   const items: Item[] = data?.items ?? [];
   return (
     <>
@@ -69,7 +99,7 @@ export default function ChecklistPage() {
           <span className="date-chip">
             {data?.progress?.percentage ?? 0}% concluído
           </span>
-          <button
+          {writable && <button
             className="primary small"
             onClick={() => {
               setOpen(true);
@@ -77,7 +107,7 @@ export default function ChecklistPage() {
             }}
           >
             + Novo item
-          </button>
+          </button>}
         </div>
       </div>
       {feedback && (
@@ -85,7 +115,7 @@ export default function ChecklistPage() {
           {feedback}
         </p>
       )}
-      {open && (
+      {writable && open && (
         <form
           className="panel property-form"
           onSubmit={(event) => {
@@ -141,6 +171,18 @@ export default function ChecklistPage() {
                 value={form.responsible}
                 onChange={(event) => change("responsible", event.target.value)}
               />
+            </label>
+            <label>
+              Atribuir a usuário
+              <select
+                value={form.responsibleUserId}
+                onChange={(event) => change("responsibleUserId", event.target.value)}
+              >
+                <option value="">Sem usuário atribuído</option>
+                {activeUsers.map((user) => (
+                  <option key={user.id} value={user.id}>{user.name}</option>
+                ))}
+              </select>
             </label>
             <label>
               Prazo
@@ -207,14 +249,31 @@ export default function ChecklistPage() {
                 <td>
                   <strong>{item.task}</strong>
                 </td>
-                <td>{item.responsible || "-"}</td>
+                <td>
+                  {item.responsibleUser?.name ?? item.responsible ?? "-"}
+                  {writable && <select
+                    aria-label={`Atribuir ${item.task}`}
+                    value={item.responsibleUserId ?? ""}
+                    onChange={(event) =>
+                      update.mutate({
+                        id: item.id,
+                        responsibleUserId: event.target.value || null,
+                      })
+                    }
+                  >
+                    <option value="">Sem usuário atribuído</option>
+                    {activeUsers.map((user) => (
+                      <option key={user.id} value={user.id}>{user.name}</option>
+                    ))}
+                  </select>}
+                </td>
                 <td>
                   {item.dueDate
                     ? new Date(item.dueDate).toLocaleDateString("pt-BR")
                     : "-"}
                 </td>
                 <td>
-                  <select
+                  {writable ? <select
                     className={`check-status status-${item.status}`}
                     value={item.status}
                     onChange={(event) =>
@@ -229,7 +288,7 @@ export default function ChecklistPage() {
                     <option value="NAO_APLICAVEL">
                       {statusLabel.NAO_APLICAVEL}
                     </option>
-                  </select>
+                  </select> : (statusLabel[item.status] ?? item.status)}
                 </td>
               </tr>
             ))}

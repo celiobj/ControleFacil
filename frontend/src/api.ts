@@ -1,4 +1,6 @@
 import axios from "axios";
+import { resolveApiBaseUrl } from "./api-base-url.js";
+import { roleFromToken } from "./auth-role.js";
 
 export type AppEnvironment = "hml" | "prd";
 export const environmentConfig: Record<
@@ -9,19 +11,55 @@ export const environmentConfig: Record<
   prd: { label: "Produção", apiUrl: "http://localhost:3000" },
 };
 
-export const getEnvironment = (): AppEnvironment =>
-  (localStorage.getItem("environment") as AppEnvironment) || "prd";
-export const setEnvironment = (environment: AppEnvironment) =>
-  localStorage.setItem("environment", environment);
-export const getTokenKey = (environment = getEnvironment()) =>
-  `token_${environment}`;
+export const isPhase10Test = import.meta.env.MODE === "phase10";
+export const isVps = import.meta.env.MODE === "vps";
+export const isFixedEnvironment = isPhase10Test || isVps;
+const phase10ApiTarget = import.meta.env.VITE_PHASE10_API_TARGET;
+const phase10ApiLabel =
+  phase10ApiTarget === "nestjs" ? "NestJS" : phase10ApiTarget === "go" ? "Go" : "";
 
+export const getEnvironment = (): AppEnvironment =>
+  isFixedEnvironment
+    ? "prd"
+    : (localStorage.getItem("environment") as AppEnvironment) || "prd";
+export const setEnvironment = (environment: AppEnvironment) => {
+  if (!isFixedEnvironment) localStorage.setItem("environment", environment);
+};
+export const getTokenKey = (environment = getEnvironment()) =>
+  isPhase10Test
+    ? `token_phase10_${phase10ApiTarget}`
+    : isVps
+      ? "token_vps"
+      : `token_${environment}`;
+export const getUserRole = () => roleFromToken(localStorage.getItem(getTokenKey()));
+export const canWrite = () => {
+  const role = getUserRole();
+  return role === "ADMIN" || role === "INVESTIDOR";
+};
+export const getEnvironmentLabel = (environment = getEnvironment()) =>
+  isPhase10Test
+    ? `Teste local — API ${phase10ApiLabel}`
+    : isVps
+      ? "Produção"
+      : environmentConfig[environment].label;
+
+const apiHost = window.location.hostname;
 export const api = axios.create({
-  baseURL: environmentConfig[getEnvironment()].apiUrl,
+  baseURL: resolveApiBaseUrl(
+    import.meta.env.MODE,
+    phase10ApiTarget,
+    apiHost,
+    getEnvironment(),
+  ),
 });
 api.interceptors.request.use((config) => {
   const environment = getEnvironment();
-  config.baseURL = environmentConfig[environment].apiUrl;
+  config.baseURL = resolveApiBaseUrl(
+    import.meta.env.MODE,
+    phase10ApiTarget,
+    apiHost,
+    environment,
+  );
   const token = localStorage.getItem(getTokenKey(environment));
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;

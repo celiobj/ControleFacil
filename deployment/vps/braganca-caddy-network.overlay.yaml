@@ -1,0 +1,9 @@
+services:
+  caddy:
+    networks:
+      controlefacil_edge:
+
+networks:
+  controlefacil_edge:
+    external: true
+    name: ${CONTROLE_EDGE_NETWORK:-controlefacil_edge}

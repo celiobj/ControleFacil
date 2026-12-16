@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./api";
+import { api, canWrite } from "./api";
 
 type PartnerType = "LEILOEIRO" | "CORRETOR" | "EMPREITEIRA" | "COMPRADOR";
 type Partner = {
@@ -38,6 +38,7 @@ const partnerTypeOptions: Array<[PartnerType, string]> = [
 ];
 
 export default function PartnersPage() {
+  const writable = canWrite();
   const queryClient = useQueryClient();
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -107,7 +108,7 @@ export default function PartnersPage() {
         </p>
       )}
       <div className="grid partner-layout">
-        <form className="panel partner-form" onSubmit={submit}>
+        {writable && <form className="panel partner-form" onSubmit={submit}>
           <div className="panel-title">
             <h3>{editingId ? "Editar cadastro" : "Novo cadastro"}</h3>
             <span>Dados do parceiro</span>
@@ -192,7 +193,7 @@ export default function PartnersPage() {
                   : "Cadastrar parceiro"}
             </button>
           </div>
-        </form>
+        </form>}
         <div className="panel table-panel">
           <div className="panel-title">
             <h3>Parceiros cadastrados</h3>
@@ -234,7 +235,7 @@ export default function PartnersPage() {
                         "Sem informações adicionais"}
                     </p>
                   </div>
-                  <div className="row-actions">
+                  {writable && <div className="row-actions">
                     <button
                       className="table-action"
                       onClick={() => {
@@ -258,7 +259,7 @@ export default function PartnersPage() {
                     >
                       Excluir
                     </button>
-                  </div>
+                  </div>}
                 </div>
               ))}
             </div>
