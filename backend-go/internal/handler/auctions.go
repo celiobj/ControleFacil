@@ -34,7 +34,7 @@ func (h *AuctionsHandler) List(c *gin.Context) {
 func (h *AuctionsHandler) Create(c *gin.Context) {
 	input, err := readAuctionInput(c)
 	if err != nil {
-		writeValidationError(c, []string{"request body must be valid JSON"})
+		writeValidationError(c, []string{err.Error()})
 		return
 	}
 	userID, _ := c.Get("userID")
@@ -52,7 +52,7 @@ func (h *AuctionsHandler) Create(c *gin.Context) {
 }
 
 func readAuctionInput(c *gin.Context) (model.AuctionInput, error) {
-	fields, err := readJSONFields(c)
+	fields, err := readOperationFields(c, auctionFields)
 	if err != nil {
 		return model.AuctionInput{}, err
 	}

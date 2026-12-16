@@ -9,9 +9,7 @@ import {
   MaxLength,
   Min,
 } from "class-validator";
-
-const toNumber = ({ value }: { value: unknown }) =>
-  value === null || value === "" || value === undefined ? value : Number(value);
+import { toNumber } from "../../validation-transforms";
 
 export class CreateScenarioDto {
   @IsString()

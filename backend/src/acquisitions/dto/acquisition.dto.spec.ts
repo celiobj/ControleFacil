@@ -23,4 +23,15 @@ describe("CreateAcquisitionDto", () => {
 
     expect((await validate(dto)).some((error) => error.property === "purchasePrice")).toBe(true);
   });
+
+  it("rejects booleans as money and impossible dates", async () => {
+    const dto = plainToInstance(CreateAcquisitionDto, {
+      propertyId: "550e8400-e29b-41d4-a716-446655440000",
+      purchasePrice: true,
+      purchaseDate: "2026-02-31",
+    });
+    const errors = await validate(dto);
+    expect(errors.some((error) => error.property === "purchasePrice")).toBe(true);
+    expect(errors.some((error) => error.property === "purchaseDate")).toBe(true);
+  });
 });

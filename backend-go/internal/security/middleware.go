@@ -25,6 +25,7 @@ func AuthMiddleware(manager *JWTManager) gin.HandlerFunc {
 			return
 		}
 		c.Set("userID", claims.Subject)
+		c.Set("sessionVersion", *claims.SessionVersion)
 		c.Next()
 	}
 }

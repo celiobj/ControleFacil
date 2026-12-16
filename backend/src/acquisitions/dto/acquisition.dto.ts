@@ -6,11 +6,7 @@ import {
   AcquisitionSource,
   AcquisitionStatus,
 } from "@prisma/client";
-
-const toNumber = ({ value }: { value: unknown }) =>
-  value === null || value === "" || value === undefined ? value : Number(value);
-const toDate = ({ value }: { value: unknown }) =>
-  value === null || value === "" || value === undefined ? value : new Date(value as string);
+import { toDate, toNumber } from "../../validation-transforms";
 
 export class CreateAcquisitionDto {
   @IsUUID()

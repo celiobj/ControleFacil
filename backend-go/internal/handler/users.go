@@ -3,7 +3,6 @@ package handler
 import (
 	"errors"
 	"net/http"
-	"unicode/utf8"
 
 	"controle-facil/backend-go/internal/model"
 	"controle-facil/backend-go/internal/repository"
@@ -29,14 +28,29 @@ func (h *UsersHandler) List(c *gin.Context) {
 	c.JSON(http.StatusOK, users)
 }
 
+func (h *UsersHandler) ListAssignees(c *gin.Context) {
+	users, err := h.users.List(c.Request.Context())
+	if err != nil {
+		writeInternalError(c)
+		return
+	}
+	assignees := make([]model.UserAssigneeResponse, 0, len(users))
+	for _, user := range users {
+		assignees = append(assignees, model.UserAssigneeResponse{
+			ID: user.ID, Name: user.Name, Active: user.Active,
+		})
+	}
+	c.JSON(http.StatusOK, assignees)
+}
+
 func (h *UsersHandler) Update(c *gin.Context) {
 	var request model.UserUpdateRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		writeValidationError(c, []string{"request body must be a valid JSON object"})
 		return
 	}
-	if request.Password != nil && utf8.RuneCountInString(*request.Password) < 8 {
-		writeValidationError(c, []string{"password must be longer than or equal to 8 characters"})
+	if request.Password != nil && !validPassword(*request.Password) {
+		writeValidationError(c, []string{"password must contain at least 8 characters and at most 72 bytes"})
 		return
 	}
 	params, err := userUpdateParams(c.Param("id"), request)
@@ -56,6 +70,10 @@ func (h *UsersHandler) UpdatePassword(c *gin.Context) {
 	var request model.PasswordUpdateRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		writeValidationError(c, []string{"request body must be a valid JSON object"})
+		return
+	}
+	if request.Password == nil || !validPassword(*request.Password) {
+		writeValidationError(c, []string{"password must contain at least 8 characters and at most 72 bytes"})
 		return
 	}
 	params := repository.UpdateUserParams{ID: c.Param("id")}

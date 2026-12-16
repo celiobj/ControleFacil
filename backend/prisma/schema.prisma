@@ -229,6 +229,7 @@ model User {
   passwordHash String   @map("password_hash")
   role         Role     @default(INVESTIDOR)
   active       Boolean  @default(true)
+  sessionVersion Int    @default(1) @map("session_version")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
   checklistItems ChecklistItem[] @relation("ChecklistItemResponsibleUser")

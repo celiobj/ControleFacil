@@ -29,7 +29,7 @@ func (h *SalesHandler) List(c *gin.Context) {
 func (h *SalesHandler) Create(c *gin.Context) {
 	input, err := readSaleInput(c)
 	if err != nil {
-		writeValidationError(c, []string{"request body must be valid JSON"})
+		writeValidationError(c, []string{err.Error()})
 		return
 	}
 	userID, _ := c.Get("userID")
@@ -47,7 +47,7 @@ func (h *SalesHandler) Create(c *gin.Context) {
 }
 
 func readSaleInput(c *gin.Context) (model.SaleInput, error) {
-	fields, err := readJSONFields(c)
+	fields, err := readOperationFields(c, saleFields)
 	if err != nil {
 		return model.SaleInput{}, err
 	}

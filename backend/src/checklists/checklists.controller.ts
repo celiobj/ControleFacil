@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
@@ -47,7 +48,9 @@ export class ChecklistsController {
   ) {}
   @Get("properties/:propertyId/checklist") get(
     @Param("propertyId") propertyId: string,
+    @Req() request: { user: { role: string } },
   ) {
+    if (request.user.role === "CONSULTA") return this.service.findForProperty(propertyId);
     return this.service.ensure(propertyId);
   }
   @Post("properties/:propertyId/checklist/items") add(

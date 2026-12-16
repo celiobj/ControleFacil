@@ -47,7 +47,7 @@ func verifyDocumentsPersistence(t *testing.T, ctx context.Context, pool *pgxpool
 		Status:        model.Optional[string]{Set: true, Value: "VALID"},
 		DocumentDate:  model.Optional[string]{Set: true, Value: "2026-03-15"},
 		Description:   model.Optional[string]{Set: true, Value: "original description"},
-	}, strings.NewReader("disposable document bytes"), "phase7.CUSTOM", "application/x-phase7")
+	}, strings.NewReader("%PDF-1.4\ndisposable document bytes"), "phase7.pdf", "application/pdf")
 	if err != nil {
 		t.Fatalf("create document row and file: %v", err)
 	}
@@ -65,9 +65,9 @@ func verifyDocumentsPersistence(t *testing.T, ctx context.Context, pool *pgxpool
 		t.Fatalf("decode created document: %v", err)
 	}
 	if createdRecord.ID == "" || createdRecord.FilePath == "" ||
-		createdRecord.FileName != "phase7.CUSTOM" ||
-		createdRecord.MimeType != "application/x-phase7" ||
-		createdRecord.FileSize != int64(len("disposable document bytes")) ||
+		createdRecord.FileName != "phase7.pdf" ||
+		createdRecord.MimeType != "application/pdf" ||
+		createdRecord.FileSize != int64(len("%PDF-1.4\ndisposable document bytes")) ||
 		createdRecord.Status != "VALID" ||
 		createdRecord.Notes != "original description" ||
 		createdRecord.DocumentDate != "2026-03-15T00:00:00.000Z" {
@@ -75,7 +75,7 @@ func verifyDocumentsPersistence(t *testing.T, ctx context.Context, pool *pgxpool
 	}
 	absolutePath := filepath.Join(uploadDirectory, filepath.FromSlash(createdRecord.FilePath))
 	content, err := os.ReadFile(absolutePath)
-	if err != nil || string(content) != "disposable document bytes" {
+	if err != nil || string(content) != "%PDF-1.4\ndisposable document bytes" {
 		t.Fatalf("document content differs: content=%q err=%v", content, err)
 	}
 
@@ -113,9 +113,9 @@ func verifyDocumentsPersistence(t *testing.T, ctx context.Context, pool *pgxpool
 	downloaded, readErr := io.ReadAll(download.File)
 	closeErr := download.File.Close()
 	if readErr != nil || closeErr != nil ||
-		string(downloaded) != "disposable document bytes" ||
-		download.FileName != "phase7.CUSTOM" ||
-		download.MimeType != "application/x-phase7" {
+		string(downloaded) != "%PDF-1.4\ndisposable document bytes" ||
+		download.FileName != "phase7.pdf" ||
+		download.MimeType != "application/pdf" {
 		t.Fatalf("download differs from stored content and metadata: name=%q mime=%q body=%q readErr=%v closeErr=%v",
 			download.FileName, download.MimeType, downloaded, readErr, closeErr)
 	}
@@ -175,7 +175,7 @@ func verifyDocumentFailureOrdering(
 	}
 	_, uploadErr := service.Create(ctx, propertyID, model.DocumentCreate{
 		Type: "OTHER", Title: "database failure upload", TitleProvided: true,
-	}, strings.NewReader("must be cleaned up"), "failure.txt", "text/plain")
+	}, strings.NewReader("%PDF-1.4\nmust be cleaned up"), "failure.pdf", "application/pdf")
 	if uploadErr == nil {
 		t.Fatal("document upload unexpectedly succeeded while PostgreSQL trigger rejected the row")
 	}
@@ -191,7 +191,7 @@ func verifyDocumentFailureOrdering(
 
 	created, err := service.Create(ctx, propertyID, model.DocumentCreate{
 		Type: "OTHER", Title: "database failure delete", TitleProvided: true,
-	}, strings.NewReader("file is removed before row deletion"), "delete.txt", "text/plain")
+	}, strings.NewReader("%PDF-1.4\nfile is removed before row deletion"), "delete.pdf", "application/pdf")
 	if err != nil {
 		t.Fatalf("create document for delete failure: %v", err)
 	}

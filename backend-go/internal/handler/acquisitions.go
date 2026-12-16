@@ -120,9 +120,7 @@ func readAcquisitionInput(c *gin.Context, create bool) (model.AcquisitionInput, 
 	}
 	for _, field := range stringFields {
 		if err := decodeOptionalString(fields, field.name, field.dest); err != nil {
-			if field.name == "notes" {
-				messages = append(messages, err.Error())
-			}
+			messages = append(messages, err.Error())
 		}
 	}
 	if create && (!input.PropertyID.Set || input.PropertyID.Null) {
@@ -212,10 +210,6 @@ func decodeAcquisitionAmount(fields map[string]json.RawMessage, name string, des
 		} else {
 			value, parseErr = strconv.ParseFloat(strings.TrimSpace(text), 64)
 		}
-	} else if trimmed == "true" || trimmed == "false" {
-		if trimmed == "true" {
-			value = 1
-		}
 	} else {
 		var number json.Number
 		if err := json.Unmarshal(raw, &number); err != nil {
@@ -224,7 +218,7 @@ func decodeAcquisitionAmount(fields map[string]json.RawMessage, name string, des
 			value, parseErr = strconv.ParseFloat(number.String(), 64)
 		}
 	}
-	if parseErr != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+	if parseErr != nil || math.IsNaN(value) || math.IsInf(value, 0) || value > 999999999999.99 {
 		return name + " must be a number conforming to the specified constraints"
 	}
 	formatted := strconv.FormatFloat(value, 'f', -1, 64)

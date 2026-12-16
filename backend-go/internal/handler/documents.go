@@ -182,6 +182,8 @@ func writeDocumentError(c *gin.Context, err error) {
 		writeNestError(c, http.StatusBadRequest, "Selecione um arquivo", "Bad Request")
 	case errors.Is(err, documents.ErrFileTooLarge):
 		writeNestError(c, http.StatusRequestEntityTooLarge, "File too large", "Payload Too Large")
+	case errors.Is(err, documents.ErrInvalidFileType):
+		writeNestError(c, http.StatusBadRequest, "Tipo de arquivo inválido", "Bad Request")
 	default:
 		var validationErr *documents.ValidationError
 		if errors.As(err, &validationErr) {

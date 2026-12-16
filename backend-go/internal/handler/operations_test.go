@@ -156,11 +156,11 @@ func TestAuctionCreatePreservesPayloadAndAuthenticatedActor(t *testing.T) {
 	router := NewRouterWithStores(&fakeUserStore{}, manager, RouteStores{Auctions: store})
 
 	response := servePropertiesRequest(t, router, manager, http.MethodPost, "/auctions",
-		`{"propertyId":"property-1","auctioneerPartnerId":"auctioneer-1","auctionValue":1234.5,"auctionDate":"2025-03-04","acquisitionDate":"","auctioneer":null}`)
+		`{"propertyId":"8c8a9f50-3a1c-4c12-9a7f-d4f64773ea10","auctioneerPartnerId":"6bba9f50-3a1c-4c12-9a7f-d4f64773ea10","auctionValue":1234.5,"auctionDate":"2025-03-04","acquisitionDate":"","auctioneer":null}`)
 	if response.Code != http.StatusCreated {
 		t.Fatalf("expected 201, got %d: %s", response.Code, response.Body.String())
 	}
-	if store.userID != "test-user" || store.input.PropertyID.Value != "property-1" {
+	if store.userID != "test-user" || store.input.PropertyID.Value != "8c8a9f50-3a1c-4c12-9a7f-d4f64773ea10" {
 		t.Fatalf("auction request did not preserve property/actor: user=%q input=%+v", store.userID, store.input)
 	}
 	if store.input.AuctionValue.Value != "1234.5" ||
@@ -174,7 +174,8 @@ func TestAuctionCreatePreservesPayloadAndAuthenticatedActor(t *testing.T) {
 		t.Fatalf("auction list route failed: %d %s", listed.Code, listed.Body.String())
 	}
 	store.err = repository.ErrInvalidAuctionPartner
-	invalidPartner := servePropertiesRequest(t, router, manager, http.MethodPost, "/auctions", `{}`)
+	invalidPartner := servePropertiesRequest(t, router, manager, http.MethodPost, "/auctions",
+		`{"propertyId":"8c8a9f50-3a1c-4c12-9a7f-d4f64773ea10","auctioneer":"Test","auctionValue":1,"auctionDate":"2026-01-01"}`)
 	if invalidPartner.Code != http.StatusBadRequest || !strings.Contains(invalidPartner.Body.String(), "Parceiro inválido para esta operação") {
 		t.Fatalf("invalid auction partner should return the NestJS 400 response: %d %s", invalidPartner.Code, invalidPartner.Body.String())
 	}
@@ -258,10 +259,10 @@ func TestExpenseRoutesFilterAndValidateStatus(t *testing.T) {
 	}
 
 	created := servePropertiesRequest(t, router, manager, http.MethodPost, "/expenses",
-		`{"propertyId":"property-1","category":"REFORMA","description":"Material","amount":42.75,"date":"2026-10-06","contractorPartnerId":"contractor-1"}`)
+		`{"propertyId":"8c8a9f50-3a1c-4c12-9a7f-d4f64773ea10","category":"REFORMA","description":"Material","amount":42.75,"date":"2026-10-06","contractorPartnerId":"6bba9f50-3a1c-4c12-9a7f-d4f64773ea10"}`)
 	if created.Code != http.StatusCreated || store.input.Category.Value != "REFORMA" ||
 		store.input.Amount.Value != "42.75" || store.input.Date.Value != "2026-10-06T00:00:00.000" ||
-		store.input.ContractorPartnerID.Value != "contractor-1" {
+		store.input.ContractorPartnerID.Value != "6bba9f50-3a1c-4c12-9a7f-d4f64773ea10" {
 		t.Fatalf("expense request was not preserved: status=%d input=%+v body=%s", created.Code, store.input, created.Body.String())
 	}
 
@@ -287,7 +288,7 @@ func TestRenovationCanonicalAndCompatibilityRoutesShareHandler(t *testing.T) {
 	store := &fakeRenovationStore{}
 	manager := security.NewJWTManager("test-secret")
 	router := NewRouterWithStores(&fakeUserStore{}, manager, RouteStores{Renovations: store})
-	body := `{"propertyId":"property-1","description":"Telhado","supplierPartnerId":"contractor-1","plannedAmount":12500.5,"startDate":"2026-10-07"}`
+	body := `{"propertyId":"8c8a9f50-3a1c-4c12-9a7f-d4f64773ea10","description":"Telhado","supplierPartnerId":"6bba9f50-3a1c-4c12-9a7f-d4f64773ea10","plannedAmount":12500.5,"startDate":"2026-10-07"}`
 
 	unauthenticated := httptest.NewRecorder()
 	router.ServeHTTP(unauthenticated, httptest.NewRequest(http.MethodPost, "/operations/renovations", strings.NewReader(body)))
@@ -307,10 +308,10 @@ func TestRenovationCanonicalAndCompatibilityRoutesShareHandler(t *testing.T) {
 			t.Fatalf("canonical and compatibility routes returned different response shapes: canonical=%s compatibility=%s", canonicalResponse, response.Body.String())
 		}
 	}
-	if store.creates != 2 || store.input.PropertyID.Value != "property-1" ||
+	if store.creates != 2 || store.input.PropertyID.Value != "8c8a9f50-3a1c-4c12-9a7f-d4f64773ea10" ||
 		store.input.PlannedAmount.Value != "12500.5" ||
 		store.input.StartDate.Value != "2026-10-07T00:00:00.000" ||
-		store.input.SupplierPartnerID.Value != "contractor-1" {
+		store.input.SupplierPartnerID.Value != "6bba9f50-3a1c-4c12-9a7f-d4f64773ea10" {
 		t.Fatalf("renovation routes did not share the same request handling: creates=%d input=%+v", store.creates, store.input)
 	}
 
@@ -326,9 +327,9 @@ func TestSalesRoutesPassActorAndMapInvalidBuyer(t *testing.T) {
 	manager := security.NewJWTManager("test-secret")
 	router := NewRouterWithStores(&fakeUserStore{}, manager, RouteStores{Sales: store})
 	created := servePropertiesRequest(t, router, manager, http.MethodPost, "/sales",
-		`{"propertyId":"property-1","buyerPartnerId":"buyer-1","saleAmount":150000,"saleDate":"2026-10-08","brokerage":5000,"taxes":1500}`)
+		`{"propertyId":"8c8a9f50-3a1c-4c12-9a7f-d4f64773ea10","buyerPartnerId":"6bba9f50-3a1c-4c12-9a7f-d4f64773ea10","saleAmount":150000,"saleDate":"2026-10-08","brokerage":5000,"taxes":1500}`)
 	if created.Code != http.StatusCreated || store.userID != "test-user" ||
-		store.input.PropertyID.Value != "property-1" || store.input.SaleAmount.Value != "150000" ||
+		store.input.PropertyID.Value != "8c8a9f50-3a1c-4c12-9a7f-d4f64773ea10" || store.input.SaleAmount.Value != "150000" ||
 		store.input.SaleDate.Value != "2026-10-08T00:00:00.000" {
 		t.Fatalf("sale request or actor was not preserved: status=%d input=%+v actor=%q", created.Code, store.input, store.userID)
 	}
@@ -339,7 +340,8 @@ func TestSalesRoutesPassActorAndMapInvalidBuyer(t *testing.T) {
 	}
 
 	store.err = repository.ErrInvalidOperationPartner
-	invalidBuyer := servePropertiesRequest(t, router, manager, http.MethodPost, "/sales", `{}`)
+	invalidBuyer := servePropertiesRequest(t, router, manager, http.MethodPost, "/sales",
+		`{"propertyId":"8c8a9f50-3a1c-4c12-9a7f-d4f64773ea10","buyer":"Test","saleAmount":1,"saleDate":"2026-01-01"}`)
 	if invalidBuyer.Code != http.StatusBadRequest ||
 		!strings.Contains(invalidBuyer.Body.String(), "Parceiro inválido para esta operação") {
 		t.Fatalf("invalid buyer should map to NestJS 400: %d %s", invalidBuyer.Code, invalidBuyer.Body.String())

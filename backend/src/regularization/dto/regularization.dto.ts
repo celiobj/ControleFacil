@@ -15,13 +15,7 @@ import {
   MaxLength,
   Min,
 } from "class-validator";
-
-const toDate = ({ value }: { value: unknown }) =>
-  value === null || value === "" || value === undefined
-    ? value
-    : new Date(value as string);
-const toNumber = ({ value }: { value: unknown }) =>
-  value === null || value === "" || value === undefined ? value : Number(value);
+import { toDate, toNumber } from "../../validation-transforms";
 
 export class CreateRegularizationDto {
   @IsOptional()

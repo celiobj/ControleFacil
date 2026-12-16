@@ -2,11 +2,7 @@ import { PartialType } from "@nestjs/swagger";
 import { OccupationStatus, PossessionStatus } from "@prisma/client";
 import { Transform } from "class-transformer";
 import { IsDate, IsEnum, IsOptional, IsString, MaxLength } from "class-validator";
-
-const toDate = ({ value }: { value: unknown }) =>
-  value === null || value === "" || value === undefined
-    ? value
-    : new Date(value as string);
+import { toDate } from "../../validation-transforms";
 
 export class CreatePossessionDto {
   @IsOptional()

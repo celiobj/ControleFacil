@@ -1,11 +1,14 @@
 package documents
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
+	"net/http"
 	"os"
 	"path"
 	"regexp"
@@ -44,6 +47,7 @@ var (
 	ErrNoFile             = errors.New("document file is required")
 	ErrFileTooLarge       = errors.New("document file exceeds the maximum size")
 	ErrInvalidPath        = errors.New("invalid document path")
+	ErrInvalidFileType    = errors.New("unsupported or mismatched document file type")
 )
 
 type Repository interface {
@@ -115,21 +119,34 @@ func (s *Service) Create(
 	if source == nil {
 		return nil, ErrNoFile
 	}
-	if mimeType == "" {
-		mimeType = "application/octet-stream"
-	}
 	propertyUUID, err := uuid.Parse(propertyID)
 	if err != nil {
 		return nil, fmt.Errorf("%w: invalid property identifier", ErrInvalidPath)
 	}
 
 	input.FileName = safeOriginalName(originalName)
+	buffered := bufio.NewReader(source)
+	head, peekErr := buffered.Peek(512)
+	if peekErr != nil && !errors.Is(peekErr, io.EOF) {
+		return nil, fmt.Errorf("inspect uploaded file: %w", peekErr)
+	}
+	claimedType, _, mimeErr := mime.ParseMediaType(mimeType)
+	extension := safeExtension(input.FileName)
+	expectedType := map[string]string{
+		".pdf":  "application/pdf",
+		".jpg":  "image/jpeg",
+		".jpeg": "image/jpeg",
+		".png":  "image/png",
+	}[extension]
+	if expectedType == "" || mimeErr != nil || claimedType != expectedType || http.DetectContentType(head) != expectedType {
+		return nil, ErrInvalidFileType
+	}
 	diskName := uuid.NewString() + safeExtension(input.FileName)
 	input.FilePath = path.Join("properties", propertyUUID.String(), "documents", diskName)
-	input.MimeType = mimeType
+	input.MimeType = expectedType
 	input.ID = uuid.NewString()
 
-	size, err := s.storage.Save(input.FilePath, source, MaxFileSize)
+	size, err := s.storage.Save(input.FilePath, buffered, MaxFileSize)
 	if err != nil {
 		return nil, err
 	}
@@ -165,6 +182,9 @@ func (s *Service) Download(ctx context.Context, documentID string) (*Download, e
 	if record.FilePath == nil || *record.FilePath == "" {
 		return nil, ErrFilePathMissing
 	}
+	if err := validateStoredDocumentPath(record.PropertyID, *record.FilePath); err != nil {
+		return nil, err
+	}
 	file, err := s.storage.Open(*record.FilePath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrStoredFileNotFound
@@ -178,9 +198,20 @@ func (s *Service) Download(ctx context.Context, documentID string) (*Download, e
 	}
 	mimeType := "application/octet-stream"
 	if record.MimeType != nil && *record.MimeType != "" {
-		mimeType = *record.MimeType
+		mimeType = safeDownloadMIME(fileName, *record.MimeType)
 	}
 	return &Download{File: file, FileName: safeOriginalName(fileName), MimeType: mimeType}, nil
+}
+
+func safeDownloadMIME(fileName, mimeType string) string {
+	allowed := map[string]string{
+		".pdf": "application/pdf", ".jpg": "image/jpeg",
+		".jpeg": "image/jpeg", ".png": "image/png",
+	}
+	if expected := allowed[safeExtension(fileName)]; expected != "" && mimeType == expected {
+		return expected
+	}
+	return "application/octet-stream"
 }
 
 func (s *Service) Delete(ctx context.Context, documentID string) error {
@@ -189,12 +220,28 @@ func (s *Service) Delete(ctx context.Context, documentID string) error {
 		return err
 	}
 	if record.FilePath != nil && *record.FilePath != "" {
+		if err := validateStoredDocumentPath(record.PropertyID, *record.FilePath); err != nil {
+			return err
+		}
 		if err := s.storage.Remove(*record.FilePath); err != nil {
 			return err
 		}
 	}
 	if err := s.repository.DeleteDocument(ctx, documentID); err != nil {
 		return fmt.Errorf("delete document record: %w", err)
+	}
+	return nil
+}
+
+func validateStoredDocumentPath(propertyID, value string) error {
+	propertyUUID, err := uuid.Parse(propertyID)
+	if err != nil {
+		return ErrInvalidPath
+	}
+	parts := strings.Split(strings.ReplaceAll(value, "\\", "/"), "/")
+	if len(parts) != 4 || parts[0] != "properties" || parts[1] != propertyUUID.String() ||
+		parts[2] != "documents" || parts[3] == "" || parts[3] == "." || parts[3] == ".." {
+		return ErrInvalidPath
 	}
 	return nil
 }

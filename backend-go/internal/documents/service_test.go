@@ -56,7 +56,7 @@ func (r *fakeDocumentRepository) DeleteDocument(context.Context, string) error {
 	return r.deleteErr
 }
 
-func TestCreatePreservesMIMEAndCleansUpAfterDatabaseFailure(t *testing.T) {
+func TestCreatePreservesPDFMetadataAndCleansUpAfterDatabaseFailure(t *testing.T) {
 	propertyID := uuid.NewString()
 	repository := &fakeDocumentRepository{propertyExists: true}
 	service, err := NewService(repository, t.TempDir())
@@ -65,30 +65,31 @@ func TestCreatePreservesMIMEAndCleansUpAfterDatabaseFailure(t *testing.T) {
 	}
 	input := model.DocumentCreate{
 		Type:          "OTHER",
-		Title:         "Custom archive",
+		Title:         "Document",
 		TitleProvided: true,
 	}
 
-	if _, err := service.Create(context.Background(), propertyID, input, strings.NewReader("archive"), `C:\incoming\archive.Custom`, "application/x-custom-format"); err != nil {
-		t.Fatalf("create document with arbitrary MIME type: %v", err)
+	contentPDF := "%PDF-1.7\nexample\n%%EOF"
+	if _, err := service.Create(context.Background(), propertyID, input, strings.NewReader(contentPDF), `C:\incoming\document.PDF`, "application/pdf"); err != nil {
+		t.Fatalf("create PDF document: %v", err)
 	}
-	if repository.createInput.FileName != "archive.Custom" ||
-		repository.createInput.MimeType != "application/x-custom-format" ||
-		repository.createInput.FileSize != int64(len("archive")) {
+	if repository.createInput.FileName != "document.PDF" ||
+		repository.createInput.MimeType != "application/pdf" ||
+		repository.createInput.FileSize != int64(len(contentPDF)) {
 		t.Fatalf("stored document metadata differs from upload: %+v", repository.createInput)
 	}
 	if !strings.HasPrefix(repository.createInput.FilePath, "properties/"+propertyID+"/documents/") ||
-		!strings.HasSuffix(repository.createInput.FilePath, ".custom") {
+		!strings.HasSuffix(repository.createInput.FilePath, ".pdf") {
 		t.Fatalf("generated storage path is not a property-scoped UUID path: %q", repository.createInput.FilePath)
 	}
 	storedPath := filepath.Join(service.storage.root, filepath.FromSlash(repository.createInput.FilePath))
 	content, err := os.ReadFile(storedPath)
-	if err != nil || string(content) != "archive" {
+	if err != nil || string(content) != contentPDF {
 		t.Fatalf("uploaded file content was not stored: content=%q err=%v", content, err)
 	}
 
 	repository.createErr = errors.New("database unavailable")
-	if _, err := service.Create(context.Background(), propertyID, input, strings.NewReader("rollback"), "rollback.txt", "text/plain"); err == nil {
+	if _, err := service.Create(context.Background(), propertyID, input, strings.NewReader(contentPDF), "rollback.pdf", "application/pdf"); err == nil {
 		t.Fatal("database create failure was not returned")
 	}
 	failedPath := filepath.Join(service.storage.root, filepath.FromSlash(repository.createInput.FilePath))
@@ -109,12 +110,85 @@ func TestCreateStorageFailureDoesNotCreateDatabaseRow(t *testing.T) {
 	}
 	_, err = service.Create(context.Background(), uuid.NewString(), model.DocumentCreate{
 		Type: "OTHER", Title: "Storage failure", TitleProvided: true,
-	}, strings.NewReader("document"), "document.bin", "application/octet-stream")
+	}, strings.NewReader("%PDF-1.7\n%%EOF"), "document.pdf", "application/pdf")
 	if err == nil {
 		t.Fatal("storage failure was not returned")
 	}
 	if repository.createCalls != 0 {
 		t.Fatalf("database row was created despite storage failure: calls=%d", repository.createCalls)
+	}
+}
+
+func TestUploadRequiresMatchingAllowedExtensionMIMEAndContent(t *testing.T) {
+	tests := []struct {
+		name, fileName, mimeType string
+		content                  []byte
+		valid                    bool
+	}{
+		{"PDF", "file.pdf", "application/pdf", []byte("%PDF-1.7\n%%EOF"), true},
+		{"PNG", "file.png", "image/png", []byte("\x89PNG\r\n\x1a\nmore"), true},
+		{"JPEG", "file.jpg", "image/jpeg", []byte("\xff\xd8\xffmore"), true},
+		{"executable extension", "file.exe", "application/pdf", []byte("%PDF-1.7\n%%EOF"), false},
+		{"mismatched content", "file.pdf", "application/pdf", []byte("<script>alert(1)</script>"), false},
+		{"mismatched MIME", "file.pdf", "image/png", []byte("%PDF-1.7\n%%EOF"), false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			repo := &fakeDocumentRepository{propertyExists: true}
+			service, err := NewService(repo, t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = service.Create(context.Background(), uuid.NewString(),
+				model.DocumentCreate{Type: "OTHER", Title: "Test", TitleProvided: true},
+				bytes.NewReader(test.content), test.fileName, test.mimeType)
+			if test.valid && err != nil {
+				t.Fatalf("valid upload rejected: %v", err)
+			}
+			if !test.valid && (!errors.Is(err, ErrInvalidFileType) || repo.createCalls != 0) {
+				t.Fatalf("invalid upload was not rejected before persistence: %v", err)
+			}
+		})
+	}
+}
+
+func TestUploadRejectsFileAtSizeLimit(t *testing.T) {
+	repo := &fakeDocumentRepository{propertyExists: true}
+	service, err := NewService(repo, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := io.MultiReader(strings.NewReader("%PDF-1.7\n"), bytes.NewReader(make([]byte, MaxFileSize)))
+	_, err = service.Create(context.Background(), uuid.NewString(),
+		model.DocumentCreate{Type: "OTHER", Title: "Test", TitleProvided: true}, content, "file.pdf", "application/pdf")
+	if !errors.Is(err, ErrFileTooLarge) || repo.createCalls != 0 {
+		t.Fatalf("oversized file was not rejected: %v", err)
+	}
+}
+
+func TestDocumentPathMustMatchProperty(t *testing.T) {
+	propertyID := uuid.NewString()
+	for _, value := range []string{
+		"../outside.pdf",
+		"properties/" + uuid.NewString() + "/documents/file.pdf",
+		"properties/" + propertyID + "/documents/../file.pdf",
+	} {
+		if !errors.Is(validateStoredDocumentPath(propertyID, value), ErrInvalidPath) {
+			t.Errorf("unsafe path accepted: %s", value)
+		}
+	}
+}
+
+func TestLegacyDownloadMIMECannotRenderActiveContent(t *testing.T) {
+	for _, test := range []struct{ fileName, mimeType, want string }{
+		{"legacy.html", "text/html", "application/octet-stream"},
+		{"document.pdf", "text/html", "application/octet-stream"},
+		{"document.PDF", "application/pdf", "application/pdf"},
+		{"photo.jpg", "image/jpeg", "image/jpeg"},
+	} {
+		if got := safeDownloadMIME(test.fileName, test.mimeType); got != test.want {
+			t.Errorf("%s: got %s, want %s", test.fileName, got, test.want)
+		}
 	}
 }
 
@@ -133,7 +207,7 @@ func TestDeleteRemovesFileBeforeDatabaseDeleteFailure(t *testing.T) {
 	repository := &fakeDocumentRepository{
 		deleteErr: errors.New("database unavailable"),
 		record: model.DocumentRecord{
-			ID: "document-id", FilePath: &relativePath,
+			ID: "document-id", PropertyID: propertyID, FilePath: &relativePath,
 		},
 	}
 	service, err := NewService(repository, root)
@@ -164,7 +238,7 @@ func TestDeleteLeavesDatabaseRowWhenStorageRemovalFails(t *testing.T) {
 	}
 
 	repository := &fakeDocumentRepository{record: model.DocumentRecord{
-		ID: "document-id", FilePath: &relativePath,
+		ID: "document-id", PropertyID: propertyID, FilePath: &relativePath,
 	}}
 	service, err := NewService(repository, root)
 	if err != nil {

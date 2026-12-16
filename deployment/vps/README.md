@@ -35,8 +35,10 @@ estão na lista. Antes de um teste remoto, substituir deliberadamente a lista
 por IPs ou rede VPN autorizados, verificar origem real e proxies confiáveis e
 testar clientes permitidos e negados em IPv4 e IPv6. Não confiar em cabeçalhos
 fornecidos pelo cliente. Também verificar acesso direto ao Nginx por outras
-redes ou pelo host. A publicação pública continua bloqueada até revisão e
-reforço de autenticação/autorização: há registro público e CORS permissivo.
+redes ou pelo host. A publicação pública continua bloqueada até validar os
+controles de segurança e a cadeia de proxies. As alterações locais de
+autorização, CORS e limite de login não foram implantadas nem verificadas na
+infraestrutura real; consulte `docs/SECURITY_PERMISSIONS.md`.
 
 ## Variáveis e banco
 

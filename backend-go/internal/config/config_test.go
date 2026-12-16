@@ -3,8 +3,36 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestCORSOriginsRequireExplicitLocalOrigins(t *testing.T) {
+	origins, err := corsOrigins("local", "http://localhost:5173, https://dev.example")
+	if err != nil || len(origins) != 2 || origins[0] != "http://localhost:5173" {
+		t.Fatalf("unexpected configured origins: %v, %v", origins, err)
+	}
+	for _, value := range []string{"*", "https://example.test/path", "http://user@example.test", "null"} {
+		if _, err := corsOrigins("local", value); err == nil {
+			t.Errorf("expected invalid origin %q to be rejected", value)
+		}
+	}
+	if _, err := corsOrigins("prd", "https://example.test"); err == nil {
+		t.Fatal("expected additional production origins to be rejected")
+	}
+}
+
+func TestTrustedProxiesRequireExplicitAddresses(t *testing.T) {
+	for _, invalid := range []string{"*", "0.0.0.0/0", "::/0", "not-an-address"} {
+		if _, err := parseTrustedProxies(invalid); err == nil {
+			t.Errorf("expected %q to be rejected", invalid)
+		}
+	}
+	proxies, err := parseTrustedProxies("127.0.0.1,192.0.2.0/24")
+	if err != nil || len(proxies) != 2 {
+		t.Fatalf("unexpected proxies: %v, %v", proxies, err)
+	}
+}
 
 func TestEnvIntValidatesAndParsesEnvironmentValue(t *testing.T) {
 	t.Setenv("GO_TEST_PORT", "3003")
@@ -64,5 +92,66 @@ func TestLoadEnvironmentFilesSkipsFilesForLocalRuntime(t *testing.T) {
 
 	if err := loadEnvironmentFiles("local"); err != nil {
 		t.Fatalf("local runtime must not read environment files: %v", err)
+	}
+}
+
+func TestLoadRequiresAnExplicitEnvironment(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("APP_ENV", "")
+
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "APP_ENV must be explicitly configured") {
+		t.Fatalf("expected missing APP_ENV to fail closed, got %v", err)
+	}
+}
+
+func TestEnvBoolDefaultsAndValidates(t *testing.T) {
+	t.Setenv("GO_TEST_BOOL", "")
+	if value, err := envBool("GO_TEST_BOOL", false); err != nil || value {
+		t.Fatalf("expected false default, got value=%t err=%v", value, err)
+	}
+
+	t.Setenv("GO_TEST_BOOL", "true")
+	if value, err := envBool("GO_TEST_BOOL", false); err != nil || !value {
+		t.Fatalf("expected true configured value, got value=%t err=%v", value, err)
+	}
+
+	t.Setenv("GO_TEST_BOOL", "not-a-boolean")
+	if _, err := envBool("GO_TEST_BOOL", false); err == nil {
+		t.Fatal("expected invalid boolean environment value to fail")
+	}
+}
+
+func TestLoadDisablesPublicRegistrationAndNegotiationWorkerByDefault(t *testing.T) {
+	t.Setenv("APP_ENV", "local")
+	t.Setenv("DATABASE_URL", "postgresql://local-test")
+	t.Setenv("AUTH_REGISTRATION_ENABLED", "")
+	t.Setenv("EXPIRED_NEGOTIATION_WORKER_ENABLED", "")
+
+	config, err := Load()
+	if err != nil {
+		t.Fatalf("load local configuration: %v", err)
+	}
+	if config.AuthRegistrationEnabled {
+		t.Fatal("public registration must be disabled by default")
+	}
+	if config.ExpiredNegotiationWorkerEnabled {
+		t.Fatal("the database-writing worker must be disabled by default")
+	}
+}
+
+func TestLoadAllowsExplicitRegistrationAndWorkerOptIn(t *testing.T) {
+	t.Setenv("APP_ENV", "local")
+	t.Setenv("DATABASE_URL", "postgresql://local-test")
+	t.Setenv("AUTH_REGISTRATION_ENABLED", "true")
+	t.Setenv("EXPIRED_NEGOTIATION_WORKER_ENABLED", "true")
+
+	config, err := Load()
+	if err != nil {
+		t.Fatalf("load local configuration: %v", err)
+	}
+	if !config.AuthRegistrationEnabled || !config.ExpiredNegotiationWorkerEnabled {
+		t.Fatalf("explicit opt-ins were not loaded: registration=%t worker=%t",
+			config.AuthRegistrationEnabled, config.ExpiredNegotiationWorkerEnabled)
 	}
 }

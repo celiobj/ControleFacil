@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma.service";
 import * as bcrypt from "bcryptjs";
 
@@ -19,10 +19,21 @@ export class UsersService {
       orderBy: { name: "asc" },
     });
   }
+  authorizationUser(id: string) {
+    return this.prisma.user.findUnique({
+      where: { id },
+      select: { active: true, role: true },
+    });
+  }
   async update(
     id: string,
     data: { name?: string; role?: any; active?: boolean; password?: string },
   ) {
+    if (data.password !== undefined &&
+        (typeof data.password !== "string" || Array.from(data.password).length < 8 ||
+         Buffer.byteLength(data.password, "utf8") > 72)) {
+      throw new BadRequestException("Senha inválida");
+    }
     if (!(await this.prisma.user.findUnique({ where: { id } })))
       throw new NotFoundException("Usuário não encontrado");
     const { password, ...rest } = data;
@@ -36,6 +47,10 @@ export class UsersService {
     });
   }
   updatePassword(id: string, password: string) {
+    if (typeof password !== "string" || Array.from(password).length < 8 ||
+        Buffer.byteLength(password, "utf8") > 72) {
+      throw new BadRequestException("Senha inválida");
+    }
     return this.update(id, { password });
   }
   async remove(id: string) {

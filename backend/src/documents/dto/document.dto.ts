@@ -8,11 +8,7 @@ import {
   IsString,
   MaxLength,
 } from "class-validator";
-
-const toDate = ({ value }: { value: unknown }) =>
-  value === null || value === "" || value === undefined
-    ? value
-    : new Date(value as string);
+import { toDate } from "../../validation-transforms";
 
 export class CreateDocumentDto {
   @IsEnum(PropertyDocumentType)

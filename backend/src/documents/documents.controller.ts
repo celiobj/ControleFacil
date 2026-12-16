@@ -24,12 +24,13 @@ import {
 import { FileInterceptor } from "@nestjs/platform-express";
 import { Response } from "express";
 import { JwtGuard } from "../auth/jwt.guard";
+import { DocumentsUnavailableGuard } from "./documents-availability";
 import { CreateDocumentDto, UpdateDocumentDto } from "./dto/document.dto";
 import { DocumentsService } from "./documents.service";
 
 @ApiTags("documents")
 @ApiBearerAuth()
-@UseGuards(JwtGuard)
+@UseGuards(JwtGuard, DocumentsUnavailableGuard)
 @Controller()
 export class DocumentsController {
   constructor(

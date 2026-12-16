@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, getEnvironment, getEnvironmentLabel, getTokenKey, isPhase10Test, isFixedEnvironment, setEnvironment, Property, CaixaPropertyImport, AppEnvironment } from './api';
+import { api, canWrite, getUserRole, getEnvironment, getEnvironmentLabel, getTokenKey, isPhase10Test, isFixedEnvironment, setEnvironment, Property, CaixaPropertyImport, AppEnvironment } from './api';
 import SimulationPage from './SimulationPage';
 import PartnersPage from './PartnersPage';
 import PurchaseTransaction from './PurchaseTransaction';
@@ -55,7 +55,7 @@ function Register({ onLogin, authenticated = false }: { onLogin: () => void; aut
 		setIsSubmitting(true);
 		if (!authenticated) setEnvironment(environment);
 		try {
-			await api.post('/auth/register', { name: name.trim(), email: email.trim(), password });
+			await api.post(authenticated ? '/users' : '/auth/register', { name: name.trim(), email: email.trim(), password });
 			if (authenticated) {
 				setSuccess('Usuário criado com sucesso.');
 				setName('');
@@ -69,9 +69,14 @@ function Register({ onLogin, authenticated = false }: { onLogin: () => void; aut
 			onLogin();
 			navigate('/');
 		} catch (requestError: any) {
-			setError(requestError.response?.status === 409
+			const status = requestError.response?.status;
+			setError(status === 409
 				? 'Este e-mail já está cadastrado.'
-				: `Não foi possível criar a conta na ${getEnvironmentLabel(environment)}.`);
+				: status === 403
+					? authenticated
+						? 'Somente administradores podem criar usuários.'
+						: 'O cadastro público está desabilitado. Solicite acesso a um administrador.'
+					: `Não foi possível criar a conta na ${getEnvironmentLabel(environment)}.`);
 		} finally {
 			setIsSubmitting(false);
 		}
@@ -82,7 +87,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 	const navigate = useNavigate();
 	const environment = getEnvironment();
 	const [userMenuOpen, setUserMenuOpen] = useState(false);
-	return <div className="shell"><aside><div className="brand"><span>CF</span><strong>controle fácil</strong></div><p className="workspace">PAINEL OPERACIONAL</p><div className={`environment-badge ${isPhase10Test ? 'environment-test' : `environment-${environment}`}`}>{getEnvironmentLabel(environment)}</div><nav>{menu.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'}>{label}</NavLink>)}<div className="operations-submenu"><span>Operações</span><div className="operations-children"><NavLink to="/operations/purchases">Compra</NavLink><NavLink to="/operations/expenses">Despesas</NavLink><NavLink to="/operations/sales">Venda</NavLink><NavLink to="/operations/simulation">Simulação</NavLink></div></div><NavLink to="/reports">Relatórios</NavLink></nav><button className="logout" onClick={() => { localStorage.removeItem(getTokenKey()); navigate('/login'); }}>Sair</button></aside><section className="content"><header><div><span className="eyebrow">PORTFÓLIO IMOBILIÁRIO</span><h2>Bom dia, administrador</h2></div><button className="avatar" type="button" aria-label="Abrir menu do usuário" aria-haspopup="dialog" aria-expanded={userMenuOpen} onClick={() => setUserMenuOpen(true)}>AD</button></header>{children}</section>{userMenuOpen && <><button className="user-menu-backdrop" aria-label="Fechar menu do usuário" onClick={() => setUserMenuOpen(false)} /><section className="user-drawer" role="dialog" aria-modal="true" aria-labelledby="user-drawer-title"><div className="user-drawer-header"><div><span className="eyebrow">CONTA</span><h2 id="user-drawer-title">Menu do usuário</h2></div><button className="user-drawer-close" type="button" aria-label="Fechar menu" onClick={() => setUserMenuOpen(false)}><CloseOutlinedIcon /></button></div><Link className="user-menu-link" to="/users/new" onClick={() => setUserMenuOpen(false)}><PersonAddAlt1OutlinedIcon fontSize="small" /><span>Criar usuário</span></Link></section></>}</div>;
+	return <div className="shell"><aside><div className="brand"><span>CF</span><strong>controle fácil</strong></div><p className="workspace">PAINEL OPERACIONAL</p><div className={`environment-badge ${isPhase10Test ? 'environment-test' : `environment-${environment}`}`}>{getEnvironmentLabel(environment)}</div><nav>{menu.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'}>{label}</NavLink>)}<div className="operations-submenu"><span>Operações</span><div className="operations-children"><NavLink to="/operations/purchases">Compra</NavLink><NavLink to="/operations/expenses">Despesas</NavLink><NavLink to="/operations/sales">Venda</NavLink><NavLink to="/operations/simulation">Simulação</NavLink></div></div><NavLink to="/reports">Relatórios</NavLink></nav><button className="logout" onClick={() => { localStorage.removeItem(getTokenKey()); navigate('/login'); }}>Sair</button></aside><section className="content"><header><div><span className="eyebrow">PORTFÓLIO IMOBILIÁRIO</span><h2>Bom dia, administrador</h2></div><button className="avatar" type="button" aria-label="Abrir menu do usuário" aria-haspopup="dialog" aria-expanded={userMenuOpen} onClick={() => setUserMenuOpen(true)}>AD</button></header>{children}</section>{userMenuOpen && <><button className="user-menu-backdrop" aria-label="Fechar menu do usuário" onClick={() => setUserMenuOpen(false)} /><section className="user-drawer" role="dialog" aria-modal="true" aria-labelledby="user-drawer-title"><div className="user-drawer-header"><div><span className="eyebrow">CONTA</span><h2 id="user-drawer-title">Menu do usuário</h2></div><button className="user-drawer-close" type="button" aria-label="Fechar menu" onClick={() => setUserMenuOpen(false)}><CloseOutlinedIcon /></button></div>{getUserRole() === 'ADMIN' && <Link className="user-menu-link" to="/users/new" onClick={() => setUserMenuOpen(false)}><PersonAddAlt1OutlinedIcon fontSize="small" /><span>Criar usuário</span></Link>}</section></>}</div>;
 }
 function Dashboard() {
   const { data, isLoading } = useQuery({
@@ -173,6 +178,7 @@ const emptyProperty = {
   notes: "",
 };
 function Properties() {
+  const writable = canWrite();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { data, isLoading } = useQuery({
@@ -300,7 +306,7 @@ function Properties() {
           <p className="eyebrow">ATIVOS</p>
           <h1>Imóveis</h1>
         </div>
-        <button
+        {writable && <button
           className="primary small"
           onClick={() => {
             setForm(emptyProperty);
@@ -311,7 +317,7 @@ function Properties() {
           }}
         >
           + Novo imóvel
-        </button>
+        </button>}
       </div>
       {feedback && (
         <p
@@ -326,7 +332,7 @@ function Properties() {
           {feedback}
         </p>
       )}
-      {open && (
+      {writable && open && (
         <form className="panel property-form" onSubmit={submit}>
           <div className="panel-title">
             <h3>{editingId ? "Editar imóvel" : "Novo imóvel"}</h3>
@@ -610,7 +616,7 @@ function Properties() {
                   </td>
                   <td>{date(item.negotiationDeadline)}</td>
                   <td>
-                    <div className="row-actions">
+                    {writable && <div className="row-actions">
                       <button
                         className="table-action"
                         onClick={() =>
@@ -626,7 +632,7 @@ function Properties() {
                       >
                         Excluir
                       </button>
-                    </div>
+                    </div>}
                   </td>
                 </tr>
               ))}
@@ -681,5 +687,5 @@ function Checklist() {
 	return <><div className="section-heading"><div><p className="eyebrow">ACOMPANHAMENTO DO IMÓVEL</p><h1>Checklist</h1></div><span className="date-chip">{data?.progress?.percentage ?? 0}% concluído</span></div><div className="panel checklist-summary"><div><strong>{data?.progress?.completed ?? 0} de {data?.progress?.total ?? 0}</strong><span> etapas concluídas</span></div><div className="progress-track"><div className="progress-value" style={{ width: `${data?.progress?.percentage ?? 0}%` }} /></div></div>{groups.map(([category, items]) => <section className="checklist-group" key={category}><div className="panel-title"><h3>{category}</h3><span>{items.filter(item => item.status === 'CONCLUIDO').length}/{items.length}</span></div><div className="panel checklist-items">{items.map(item => <div className="checklist-item" key={item.id}><div className="checklist-main"><input type="checkbox" checked={item.status === 'CONCLUIDO'} onChange={event => updateMutation.mutate({ id: item.id, payload: { status: event.target.checked ? 'CONCLUIDO' : 'PENDENTE' } })} /><div><strong>{item.title}</strong><p>{item.description}</p></div></div><select value={item.status} onChange={event => updateMutation.mutate({ id: item.id, payload: { status: event.target.value } })}><option value="PENDENTE">Pendente</option><option value="EM_ANDAMENTO">Em andamento</option><option value="CONCLUIDO">Concluído</option><option value="NAO_APLICAVEL">Não aplicável</option></select></div>)}</div></section>)}</>;
 }
 function Reports() { const { data } = useQuery({ queryKey: ['dashboard'], queryFn: async () => (await api.get('/dashboard')).data }); return <><div className="section-heading"><div><p className="eyebrow">ANÁLISES</p><h1>Relatórios</h1></div></div><div className="grid reports"><article className="panel"><h3>Rentabilidade consolidada</h3><p className="big-number">{(data?.averageRoi ?? 0).toFixed(1)}%</p><p className="muted">ROI médio do portfólio vendido</p><button className="secondary">Exportar relatório</button></article><article className="panel"><h3>Operações monitoradas</h3><p className="big-number">{data?.propertyCount ?? 0}</p><p className="muted">imóveis no ciclo de investimento</p><LineChart width={360} height={120} data={data?.operations ?? []}><Line type="monotone" dataKey="netProfit" stroke="#285c58" strokeWidth={3}/></LineChart></article></div></>; }
-function App() { const [logged, setLogged] = useState(Boolean(localStorage.getItem(getTokenKey()))); if (!logged) return <Routes><Route path="/register" element={<Register onLogin={() => setLogged(true)} />} /><Route path="/login" element={<Login onLogin={() => setLogged(true)} />} /><Route path="*" element={<Login onLogin={() => setLogged(true)} />} /></Routes>; return <Shell><Routes><Route path="/" element={<Dashboard />} /><Route path="/users/new" element={<Register onLogin={() => setLogged(true)} authenticated />} /><Route path="/properties" element={<Properties />} /><Route path="/properties/:propertyId" element={<PropertyDetailPage />} /><Route path="/properties/:propertyId/:feature" element={<PropertyDetailPage />} /><Route path="/partners" element={<PartnersPage />} /><Route path="/operations" element={<Navigate to="/operations/expenses" replace />} /><Route path="/operations/expenses" element={<ExpensesPage />} /><Route path="/operations/purchases" element={<OperationsTransactions mode="purchase" />} /><Route path="/operations/sales" element={<OperationsTransactions mode="sale" />} /><Route path="/operations/simulation" element={<SimulationPage />} /><Route path="/reports" element={<Reports />} /><Route path="*" element={<Navigate to="/" />} /></Routes></Shell>; }
+function App() { const [logged, setLogged] = useState(Boolean(localStorage.getItem(getTokenKey()))); if (!logged) return <Routes><Route path="/register" element={<Register onLogin={() => setLogged(true)} />} /><Route path="/login" element={<Login onLogin={() => setLogged(true)} />} /><Route path="*" element={<Login onLogin={() => setLogged(true)} />} /></Routes>; return <Shell><Routes><Route path="/" element={<Dashboard />} /><Route path="/users/new" element={getUserRole() === 'ADMIN' ? <Register onLogin={() => setLogged(true)} authenticated /> : <Navigate to="/" replace />} /><Route path="/properties" element={<Properties />} /><Route path="/properties/:propertyId" element={<PropertyDetailPage />} /><Route path="/properties/:propertyId/:feature" element={<PropertyDetailPage />} /><Route path="/partners" element={<PartnersPage />} /><Route path="/operations" element={<Navigate to="/operations/expenses" replace />} /><Route path="/operations/expenses" element={<ExpensesPage />} /><Route path="/operations/purchases" element={<OperationsTransactions mode="purchase" />} /><Route path="/operations/sales" element={<OperationsTransactions mode="sale" />} /><Route path="/operations/simulation" element={<SimulationPage />} /><Route path="/reports" element={<Reports />} /><Route path="*" element={<Navigate to="/" />} /></Routes></Shell>; }
 export default App;

@@ -32,7 +32,7 @@ func (h *ExpensesHandler) List(c *gin.Context) {
 func (h *ExpensesHandler) Create(c *gin.Context) {
 	input, err := readExpenseInput(c)
 	if err != nil {
-		writeValidationError(c, []string{"request body must be valid JSON"})
+		writeValidationError(c, []string{err.Error()})
 		return
 	}
 	expense, err := h.expenses.Create(c.Request.Context(), input)
@@ -77,7 +77,7 @@ func (h *ExpensesHandler) Remove(c *gin.Context) {
 }
 
 func readExpenseInput(c *gin.Context) (model.ExpenseInput, error) {
-	fields, err := readJSONFields(c)
+	fields, err := readOperationFields(c, expenseFields)
 	if err != nil {
 		return model.ExpenseInput{}, err
 	}

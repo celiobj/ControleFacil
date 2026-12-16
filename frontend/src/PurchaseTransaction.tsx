@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, Property } from "./api";
+import { api, canWrite, Property } from "./api";
 
 type Partner = { id: string; name: string; company?: string };
 
@@ -95,7 +95,7 @@ export default function PurchaseTransaction() {
           {feedback}
         </p>
       )}
-      <form
+      {canWrite() && <form
         className="panel"
         onSubmit={(event) => {
           event.preventDefault();
@@ -212,7 +212,7 @@ export default function PurchaseTransaction() {
         <button className="primary" disabled={mutation.isPending}>
           {mutation.isPending ? "Salvando..." : "Registrar compra"}
         </button>
-      </form>
+      </form>}
     </>
   );
 }

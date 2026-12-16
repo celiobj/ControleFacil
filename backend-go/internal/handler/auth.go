@@ -4,7 +4,10 @@ import (
 	"errors"
 	"net/http"
 	"net/mail"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"controle-facil/backend-go/internal/model"
@@ -17,12 +20,25 @@ import (
 )
 
 type AuthHandler struct {
-	users  repository.UserStore
-	tokens *security.JWTManager
+	users   repository.UserStore
+	tokens  *security.JWTManager
+	limiter *security.LoginLimiter
+}
+
+var dummyPassword struct {
+	once sync.Once
+	hash []byte
+	err  error
 }
 
 func NewAuthHandler(users repository.UserStore, tokens *security.JWTManager) *AuthHandler {
-	return &AuthHandler{users: users, tokens: tokens}
+	dummyPassword.once.Do(func() {
+		dummyPassword.hash, dummyPassword.err = bcrypt.GenerateFromPassword([]byte("dummy-login-password"), bcrypt.DefaultCost)
+	})
+	if dummyPassword.err != nil {
+		panic(dummyPassword.err)
+	}
+	return &AuthHandler{users: users, tokens: tokens, limiter: security.NewLoginLimiter()}
 }
 
 func (h *AuthHandler) Login(c *gin.Context) {
@@ -43,21 +59,29 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	user, err := h.users.ByEmail(c.Request.Context(), strings.ToLower(strings.TrimSpace(*request.Email)))
+	email := strings.ToLower(strings.TrimSpace(*request.Email))
+	if retry := h.limiter.Allow(c.ClientIP(), email); retry > 0 {
+		c.Header("Retry-After", strconv.FormatInt(int64((retry+time.Second-1)/time.Second), 10))
+		writeNestError(c, http.StatusTooManyRequests, "Muitas tentativas. Tente novamente mais tarde.", "Too Many Requests")
+		return
+	}
+	user, err := h.users.ByEmail(c.Request.Context(), email)
 	if err != nil {
 		if errors.Is(err, repository.ErrUserNotFound) {
+			_ = bcrypt.CompareHashAndPassword(dummyPassword.hash, []byte(*request.Password))
 			writeNestError(c, http.StatusUnauthorized, "Credenciais inválidas", "Unauthorized")
 			return
 		}
 		writeInternalError(c)
 		return
 	}
-	if !user.Active || bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(*request.Password)) != nil {
+	passwordErr := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(*request.Password))
+	if !user.Active || passwordErr != nil {
 		writeNestError(c, http.StatusUnauthorized, "Credenciais inválidas", "Unauthorized")
 		return
 	}
 
-	token, err := h.tokens.Issue(user.ID, user.Email, user.Role)
+	token, err := h.tokens.Issue(user.ID, user.Email, user.Role, user.SessionVersion)
 	if err != nil {
 		writeInternalError(c)
 		return
@@ -87,8 +111,8 @@ func (h *AuthHandler) Register(c *gin.Context) {
 	}
 	if request.Password == nil {
 		messages = append(messages, "password must be a string")
-	} else if utf8.RuneCountInString(*request.Password) < 8 {
-		messages = append(messages, "password must be longer than or equal to 8 characters")
+	} else if !validPassword(*request.Password) {
+		messages = append(messages, "password must contain at least 8 characters and at most 72 bytes")
 	}
 	if messages != nil {
 		writeValidationError(c, messages)
@@ -117,10 +141,19 @@ func (h *AuthHandler) Register(c *gin.Context) {
 	c.JSON(http.StatusCreated, user.Response())
 }
 
+func (h *AuthHandler) Create(c *gin.Context) {
+	h.Register(c)
+}
+
 func validEmail(value string) bool {
-	if strings.TrimSpace(value) != value || value == "" {
+	if strings.TrimSpace(value) != value || value == "" || len(value) > 254 {
 		return false
 	}
+
 	address, err := mail.ParseAddress(value)
 	return err == nil && address.Address == value
+}
+
+func validPassword(value string) bool {
+	return utf8.RuneCountInString(value) >= 8 && len(value) <= 72
 }

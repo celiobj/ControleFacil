@@ -306,6 +306,20 @@ const defaultItems = checklistRows.map(
 @Injectable()
 export class ChecklistsService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  async findForProperty(propertyId: string) {
+    const property = await this.prisma.property.findUnique({ where: { id: propertyId } });
+    if (!property) throw new NotFoundException("Imóvel não encontrado");
+    const checklist = await this.prisma.propertyChecklist.findUnique({
+      where: { propertyId },
+      include: {
+        items: {
+          orderBy: { sortOrder: "asc" },
+          include: { responsibleUser: { select: { id: true, name: true } } },
+        },
+      },
+    });
+    return checklist ? this.withProgress(checklist) : null;
+  }
   async ensure(propertyId: string) {
     const property = await this.prisma.property.findUnique({
       where: { id: propertyId },

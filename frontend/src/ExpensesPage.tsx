@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, Property } from "./api";
+import { api, canWrite, Property } from "./api";
 
 type Partner = { id: string; name: string; company?: string };
 const expenseCategories = [
@@ -33,6 +33,7 @@ const initialForm = {
 };
 
 export default function ExpensesPage() {
+  const writable = canWrite();
   const queryClient = useQueryClient();
   const [form, setForm] = useState(initialForm);
   const [feedback, setFeedback] = useState("");
@@ -146,7 +147,7 @@ export default function ExpensesPage() {
           {feedback}
         </p>
       )}
-      <form className="panel expense-form" onSubmit={submit}>
+      {writable && <form className="panel expense-form" onSubmit={submit}>
         <div className="panel-title">
           <h3>Registrar despesa</h3>
           <span>O custo será incluído no resultado do imóvel</span>
@@ -290,7 +291,7 @@ export default function ExpensesPage() {
             {mutation.isPending ? "Salvando..." : "Registrar despesa"}
           </button>
         </div>
-      </form>
+      </form>}
       <div className="panel table-panel">
         <div className="panel-title">
           <h3>Despesas registradas</h3>
@@ -335,7 +336,7 @@ export default function ExpensesPage() {
                     </strong>
                   </td>
                   <td>
-                    <select
+                    {writable ? <select
                       aria-label={`Situação da despesa ${expense.description}`}
                       value={expense.status ?? "EFETIVADA"}
                       disabled={statusMutation.isPending}
@@ -348,10 +349,10 @@ export default function ExpensesPage() {
                     >
                       <option value="PENDENTE">Pendente</option>
                       <option value="EFETIVADA">Efetivada</option>
-                    </select>
+                    </select> : (expense.status ?? "EFETIVADA")}
                   </td>
                   <td>
-                    <button
+                    {writable && <button
                       className="secondary"
                       type="button"
                       disabled={removeMutation.isPending}
@@ -362,7 +363,7 @@ export default function ExpensesPage() {
                       }}
                     >
                       Excluir
-                    </button>
+                    </button>}
                   </td>
                 </tr>
               ))}

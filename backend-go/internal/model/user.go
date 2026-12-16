@@ -3,14 +3,15 @@ package model
 import "time"
 
 type User struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Email     string    `json:"email"`
-	Role      string    `json:"role"`
-	Active    bool      `json:"active"`
-	CreatedAt time.Time `json:"createdAt,omitempty"`
-	UpdatedAt time.Time `json:"updatedAt,omitempty"`
-	Password  string    `json:"-"`
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	Email          string    `json:"email"`
+	Role           string    `json:"role"`
+	Active         bool      `json:"active"`
+	CreatedAt      time.Time `json:"createdAt,omitempty"`
+	UpdatedAt      time.Time `json:"updatedAt,omitempty"`
+	Password       string    `json:"-"`
+	SessionVersion int64     `json:"-"`
 }
 
 type UserResponse struct {
@@ -18,6 +19,12 @@ type UserResponse struct {
 	Name   string `json:"name"`
 	Email  string `json:"email"`
 	Role   string `json:"role"`
+	Active bool   `json:"active"`
+}
+
+type UserAssigneeResponse struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
 	Active bool   `json:"active"`
 }
 

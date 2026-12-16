@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router-dom";
-import { api } from "./api";
+import { api, canWrite } from "./api";
 
 type Item = {
   id: string;
@@ -30,6 +30,7 @@ const emptyItem = {
   notes: "",
 };
 export default function ChecklistPage() {
+  const writable = canWrite();
   const { propertyId } = useParams();
   const client = useQueryClient();
   const { data, isLoading, isError, refetch } = useQuery({
@@ -39,7 +40,7 @@ export default function ChecklistPage() {
   });
   const { data: users = [] } = useQuery<Array<{ id: string; name: string; active: boolean }>>({
     queryKey: ["users"],
-    queryFn: async () => (await api.get("/users")).data,
+    queryFn: async () => (await api.get("/users/assignees")).data,
   });
   const activeUsers = users.filter((user) => user.active);
   const [open, setOpen] = useState(false);
@@ -98,7 +99,7 @@ export default function ChecklistPage() {
           <span className="date-chip">
             {data?.progress?.percentage ?? 0}% concluído
           </span>
-          <button
+          {writable && <button
             className="primary small"
             onClick={() => {
               setOpen(true);
@@ -106,7 +107,7 @@ export default function ChecklistPage() {
             }}
           >
             + Novo item
-          </button>
+          </button>}
         </div>
       </div>
       {feedback && (
@@ -114,7 +115,7 @@ export default function ChecklistPage() {
           {feedback}
         </p>
       )}
-      {open && (
+      {writable && open && (
         <form
           className="panel property-form"
           onSubmit={(event) => {
@@ -250,7 +251,7 @@ export default function ChecklistPage() {
                 </td>
                 <td>
                   {item.responsibleUser?.name ?? item.responsible ?? "-"}
-                  <select
+                  {writable && <select
                     aria-label={`Atribuir ${item.task}`}
                     value={item.responsibleUserId ?? ""}
                     onChange={(event) =>
@@ -264,7 +265,7 @@ export default function ChecklistPage() {
                     {activeUsers.map((user) => (
                       <option key={user.id} value={user.id}>{user.name}</option>
                     ))}
-                  </select>
+                  </select>}
                 </td>
                 <td>
                   {item.dueDate
@@ -272,7 +273,7 @@ export default function ChecklistPage() {
                     : "-"}
                 </td>
                 <td>
-                  <select
+                  {writable ? <select
                     className={`check-status status-${item.status}`}
                     value={item.status}
                     onChange={(event) =>
@@ -287,7 +288,7 @@ export default function ChecklistPage() {
                     <option value="NAO_APLICAVEL">
                       {statusLabel.NAO_APLICAVEL}
                     </option>
-                  </select>
+                  </select> : (statusLabel[item.status] ?? item.status)}
                 </td>
               </tr>
             ))}

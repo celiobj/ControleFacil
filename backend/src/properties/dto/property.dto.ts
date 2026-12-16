@@ -1,4 +1,4 @@
-import { ApiPropertyOptional } from "@nestjs/swagger";
+import { ApiPropertyOptional, PartialType } from "@nestjs/swagger";
 import { Transform } from "class-transformer";
 import {
   IsEnum,
@@ -13,20 +13,20 @@ import {
   PropertyStatus,
   PropertyType,
 } from "@prisma/client";
+import { toDate } from "../../validation-transforms";
 
 const decimalInput = ({ value }: { value: unknown }) => {
   if (value === "" || value === null || value === undefined) return undefined;
-  if (typeof value === "string") return Number(value.replace(",", "."));
+  if (typeof value === "string" && /^-?\d+(?:[.,]\d+)?$/.test(value.trim())) {
+    return Number(value.replace(",", "."));
+  }
   return value;
 };
 
 const dateInput = ({ value }: { value: unknown }) => {
   if (value === "" || value === null) return null;
   if (value === undefined) return undefined;
-  if (typeof value === "string") {
-    return new Date(`${value}T00:00:00.000Z`);
-  }
-  return value;
+  return toDate({ value });
 };
 
 export class PropertyDto {
@@ -54,3 +54,5 @@ export class PropertyDto {
   status?: PropertyStatus;
   @IsOptional() @IsString() notes?: string;
 }
+
+export class UpdatePropertyDto extends PartialType(PropertyDto) {}

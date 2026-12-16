@@ -1,5 +1,6 @@
 import axios from "axios";
 import { resolveApiBaseUrl } from "./api-base-url.js";
+import { roleFromToken } from "./auth-role.js";
 
 export type AppEnvironment = "hml" | "prd";
 export const environmentConfig: Record<
@@ -30,6 +31,11 @@ export const getTokenKey = (environment = getEnvironment()) =>
     : isVps
       ? "token_vps"
       : `token_${environment}`;
+export const getUserRole = () => roleFromToken(localStorage.getItem(getTokenKey()));
+export const canWrite = () => {
+  const role = getUserRole();
+  return role === "ADMIN" || role === "INVESTIDOR";
+};
 export const getEnvironmentLabel = (environment = getEnvironment()) =>
   isPhase10Test
     ? `Teste local — API ${phase10ApiLabel}`

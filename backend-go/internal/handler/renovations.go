@@ -29,7 +29,7 @@ func (h *RenovationsHandler) List(c *gin.Context) {
 func (h *RenovationsHandler) Create(c *gin.Context) {
 	input, err := readRenovationInput(c)
 	if err != nil {
-		writeValidationError(c, []string{"request body must be valid JSON"})
+		writeValidationError(c, []string{err.Error()})
 		return
 	}
 	renovation, err := h.renovations.Create(c.Request.Context(), input)
@@ -45,7 +45,7 @@ func (h *RenovationsHandler) Create(c *gin.Context) {
 }
 
 func readRenovationInput(c *gin.Context) (model.RenovationInput, error) {
-	fields, err := readJSONFields(c)
+	fields, err := readOperationFields(c, renovationFields)
 	if err != nil {
 		return model.RenovationInput{}, err
 	}

@@ -65,6 +65,22 @@ func TestPropertiesRoutesRequireBearerAndListContract(t *testing.T) {
 		t.Fatalf("expected 401 without bearer token, got %d", unauthenticated.Code)
 	}
 
+	unauthenticatedUpdate := httptest.NewRecorder()
+	router.ServeHTTP(unauthenticatedUpdate, httptest.NewRequest(
+		http.MethodPatch, "/properties/property-1", strings.NewReader(`{"title":"Unauthorized"}`),
+	))
+	if unauthenticatedUpdate.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when updating a property without authentication, got %d", unauthenticatedUpdate.Code)
+	}
+
+	invalidToken := httptest.NewRecorder()
+	invalidTokenRequest := httptest.NewRequest(http.MethodGet, "/properties", nil)
+	invalidTokenRequest.Header.Set("Authorization", "Bearer invalid-token")
+	router.ServeHTTP(invalidToken, invalidTokenRequest)
+	if invalidToken.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for invalid bearer token, got %d", invalidToken.Code)
+	}
+
 	response := servePropertiesRequest(t, router, manager, http.MethodGet,
 		"/properties?city=Campinas&neighborhood=Centro&status=EM_ANALISE&type=CASA&page=2&limit=5", "")
 	if response.Code != http.StatusOK {
@@ -146,7 +162,7 @@ func servePropertiesRequest(t *testing.T, router http.Handler, manager *security
 	t.Helper()
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
-	token, err := manager.Issue("test-user", "user@example.test", "INVESTIDOR")
+	token, err := manager.Issue("test-user", "user@example.test", "INVESTIDOR", 1)
 	if err != nil {
 		t.Fatal(err)
 	}

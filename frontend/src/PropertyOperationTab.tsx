@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
-import { api } from "./api";
+import { api, canWrite } from "./api";
 import ChecklistPage from "./ChecklistPage";
 
 const brl = (value: unknown) =>
@@ -91,7 +91,7 @@ export default function PropertyOperationTab({
   const { data: users = [] } = useQuery<Array<{ id: string; name: string; active: boolean }>>({
     queryKey: ["users"],
     enabled: tab === "regularization",
-    queryFn: async () => (await api.get("/users")).data,
+    queryFn: async () => (await api.get("/users/assignees")).data,
   });
   const activeUsers = users.filter((user) => user.active);
   const { data: contractors = [] } = useQuery<Array<{ id: string; name: string }>>({
@@ -162,6 +162,86 @@ export default function PropertyOperationTab({
     );
   }
 
+  if (!canWrite() && tab !== "financial") {
+    const data = query.data;
+    const dataList = Array.isArray(data) ? data : [];
+    const details: Record<string, Array<[string, string]>> = {
+      acquisition: [
+        ["Status", data?.status ?? "-"],
+        ["Preço de aquisição", brl(data?.purchasePrice)],
+        ["Comissão do leiloeiro", brl(data?.auctioneerCommission)],
+        ["Recursos próprios", brl(data?.ownResourcesAmount)],
+        ["FGTS", brl(data?.fgtsAmount)],
+        ["Financiamento", brl(data?.financingAmount)],
+        ["Outros recursos", brl(data?.otherResourcesAmount)],
+        ["Origem", data?.source ?? "-"],
+        ["Data da aquisição", date(data?.acquisitionDate)],
+        ["Data do pagamento", date(data?.paymentDate)],
+        ["Forma de pagamento", data?.paymentMethod ?? "-"],
+        ["Observações", data?.notes ?? "-"],
+      ],
+      possession: [
+        ["Situação", data?.status ?? "-"],
+        ["Ocupação", data?.occupationStatus ?? "-"],
+        ["Data da posse", date(data?.possessionDate)],
+        ["Recebimento das chaves", date(data?.keyReceivedDate)],
+        ["Vistoria", date(data?.inspectionDate)],
+        ["Observações", data?.notes ?? "-"],
+      ],
+      sale: [
+        ["Comprador", property.sale?.buyer ?? "-"],
+        ["Data da venda", date(property.sale?.saleDate)],
+        ["Valor", brl(property.sale?.saleAmount)],
+        ["Corretagem", brl(property.sale?.brokerage)],
+        ["Impostos", brl(property.sale?.taxes)],
+      ],
+      regularization: [
+        ["Status", data?.status ?? "-"],
+        ["Início", date(data?.startedAt)],
+        ["Conclusão", date(data?.completedAt)],
+        ["Observações", data?.notes ?? "-"],
+      ],
+    };
+    const lists: Record<string, Array<{ id: string; label: string; detail: string }>> = {
+      regularization: (data?.tasks ?? []).map((item: any) => ({
+        id: item.id, label: item.title,
+        detail: `${item.category} · ${item.status} · ${item.responsibleUser?.name ?? item.responsible ?? "-"} · ${date(item.dueDate)} · ${brl(item.cost)}`,
+      })),
+      renovation: (property.renovations ?? []).map((item: any) => ({
+        id: item.id, label: item.description,
+        detail: `${item.supplier ?? "-"} · ${item.status} · orçamento ${brl(item.plannedAmount)} · contratado ${brl(item.contractedAmount)} · realizado ${brl(item.actualAmount)}`,
+      })),
+      expenses: (property.expenses ?? []).map((item: any) => ({
+        id: item.id, label: item.description,
+        detail: `${date(item.date)} · ${item.category} · ${item.contractor ?? "-"} · ${item.status ?? "EFETIVADA"} · ${brl(item.amount)}`,
+      })),
+      scenarios: dataList.map((item: any) => ({
+        id: item.id, label: item.name,
+        detail: `${item.status} · venda ${brl(item.projectedSalePrice)} · corretagem ${brl(item.projectedBrokerage)} · impostos ${brl(item.projectedTaxes)} · lucro ${brl(item.netProfit)} · ROI ${Number(item.roi ?? 0).toFixed(2)}%`,
+      })),
+      timeline: dataList.map((item: any) => ({
+        id: item.id, label: item.title,
+        detail: `${date(item.occurredAt)} · ${item.description ?? ""} · ${item.user?.name ?? "Sistema"}`,
+      })),
+    };
+    const titles: Record<string, string> = {
+      acquisition: "Aquisição", possession: "Posse e ocupação", sale: "Venda",
+      regularization: "Regularização", renovation: "Reforma", expenses: "Despesas",
+      scenarios: "Cenários de venda", timeline: "Timeline", documents: "Documentos",
+    };
+    return <section className="panel operation-panel">
+      <div className="panel-title"><h3>{titles[tab] ?? tab}</h3><span>Somente leitura</span></div>
+      {details[tab] && <table className="detail-table"><tbody>{details[tab].map(([label, value]) => <tr key={label}><th>{label}</th><td>{value}</td></tr>)}</tbody></table>}
+      {lists[tab] && <ul>{lists[tab].map((item) => <li key={item.id}><strong>{item.label}</strong> — {item.detail}</li>)}</ul>}
+      {tab === "documents" && <ul>{dataList.map((item: any) => <li key={item.id}>
+        {item.title} · {item.type} · {item.status} · {date(item.documentDate)}{" "}
+        <button className="table-action" type="button" onClick={() => void openDocument(item.id, item.fileName ?? item.title)}>Visualizar</button>
+        <button className="table-action" type="button" onClick={() => void openDocument(item.id, item.fileName ?? item.title, true)}>Download</button>
+      </li>)}</ul>}
+      {feedback && <p className="error" role="alert">{feedback}</p>}
+    </section>;
+  }
+
   if (tab === "acquisition") {
     const acquisition = query.data;
     return <section className="panel operation-panel">
@@ -207,7 +287,7 @@ export default function PropertyOperationTab({
         <label>Tipo<select name="type" defaultValue="OUTRO" required>{documentTypes.map((type) => <option value={type} key={type}>{type.replaceAll("_", " ")}</option>)}</select></label>
         <label>Nome<input name="title" required maxLength={200} /></label>
         <label>Data do documento<input name="documentDate" type="date" /></label>
-        <label className="wide">Arquivo<input name="file" type="file" required /></label>
+        <label className="wide">Arquivo (PDF, JPEG ou PNG; menos de 25 MiB)<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required /></label>
         <label className="wide">Descrição<textarea name="description" rows={2} /></label>
         <div className="form-actions wide"><button className="primary" disabled={mutation.isPending}>Adicionar documento</button></div>
       </form>

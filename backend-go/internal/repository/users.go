@@ -48,12 +48,12 @@ func NewUserRepository(pool *pgxpool.Pool) *UserRepository {
 func (r *UserRepository) ByEmail(ctx context.Context, email string) (model.User, error) {
 	var user model.User
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, name, email, password_hash, role, active, created_at, updated_at
+		SELECT id, name, email, password_hash, role, active, created_at, updated_at, session_version
 		FROM users
 		WHERE email = $1
 	`, email).Scan(
 		&user.ID, &user.Name, &user.Email, &user.Password,
-		&user.Role, &user.Active, &user.CreatedAt, &user.UpdatedAt,
+		&user.Role, &user.Active, &user.CreatedAt, &user.UpdatedAt, &user.SessionVersion,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.User{}, ErrUserNotFound
@@ -67,12 +67,12 @@ func (r *UserRepository) ByEmail(ctx context.Context, email string) (model.User,
 func (r *UserRepository) ByID(ctx context.Context, id string) (model.User, error) {
 	var user model.User
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, name, email, password_hash, role, active, created_at, updated_at
+		SELECT id, name, email, password_hash, role, active, created_at, updated_at, session_version
 		FROM users
 		WHERE id = $1
 	`, id).Scan(
 		&user.ID, &user.Name, &user.Email, &user.Password,
-		&user.Role, &user.Active, &user.CreatedAt, &user.UpdatedAt,
+		&user.Role, &user.Active, &user.CreatedAt, &user.UpdatedAt, &user.SessionVersion,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.User{}, ErrUserNotFound
@@ -116,10 +116,10 @@ func (r *UserRepository) Create(ctx context.Context, params CreateUserParams) (m
 	err := r.pool.QueryRow(ctx, `
 		INSERT INTO users (id, name, email, password_hash, updated_at)
 		VALUES ($1, $2, $3, $4, now())
-		RETURNING id, name, email, role, active, created_at, updated_at
+		RETURNING id, name, email, role, active, created_at, updated_at, session_version
 	`, uuid.NewString(), params.Name, params.Email, params.PasswordHash).Scan(
 		&user.ID, &user.Name, &user.Email, &user.Role,
-		&user.Active, &user.CreatedAt, &user.UpdatedAt,
+		&user.Active, &user.CreatedAt, &user.UpdatedAt, &user.SessionVersion,
 	)
 	if err != nil {
 		return model.User{}, fmt.Errorf("create user: %w", err)
@@ -135,12 +135,12 @@ func (r *UserRepository) Update(ctx context.Context, params UpdateUserParams) (m
 			role = COALESCE($3::"Role", role),
 			active = COALESCE($4::boolean, active),
 			password_hash = COALESCE($5::text, password_hash),
-			updated_at = now()
+			updated_at = GREATEST(now(), updated_at + interval '1 millisecond')
 		WHERE id = $1
-		RETURNING id, name, email, role, active, created_at, updated_at
+		RETURNING id, name, email, role, active, created_at, updated_at, session_version
 	`, params.ID, params.Name, params.Role, params.Active, params.PasswordHash).Scan(
 		&user.ID, &user.Name, &user.Email, &user.Role,
-		&user.Active, &user.CreatedAt, &user.UpdatedAt,
+		&user.Active, &user.CreatedAt, &user.UpdatedAt, &user.SessionVersion,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.User{}, ErrUserNotFound

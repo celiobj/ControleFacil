@@ -1,6 +1,39 @@
 import { ChecklistsService } from "./checklists.service";
 
 describe("ChecklistsService", () => {
+  it("reads a checklist without creating defaults", async () => {
+    const prisma = {
+      property: { findUnique: jest.fn().mockResolvedValue({ id: "property-id" }) },
+      propertyChecklist: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn() },
+      checklistItem: { createMany: jest.fn() },
+    };
+    const service = new ChecklistsService(prisma as any);
+    await expect(service.findForProperty("property-id")).resolves.toBeNull();
+    expect(prisma.propertyChecklist.create).not.toHaveBeenCalled();
+    expect(prisma.checklistItem.createMany).not.toHaveBeenCalled();
+  });
+
+  it("returns an existing checklist without adding missing defaults", async () => {
+    const prisma = {
+      property: { findUnique: jest.fn().mockResolvedValue({ id: "property-id" }) },
+      propertyChecklist: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "checklist-id",
+          items: [{ status: "CONCLUIDO" }],
+        }),
+        create: jest.fn(),
+      },
+      checklistItem: { createMany: jest.fn() },
+    };
+    const service = new ChecklistsService(prisma as any);
+    await expect(service.findForProperty("property-id")).resolves.toMatchObject({
+      id: "checklist-id",
+      progress: { total: 1, completed: 1, percentage: 100 },
+    });
+    expect(prisma.propertyChecklist.create).not.toHaveBeenCalled();
+    expect(prisma.checklistItem.createMany).not.toHaveBeenCalled();
+  });
+
   it("adds new defaults without deleting existing checklist items", async () => {
     const existingItem = {
       id: "existing-item",

@@ -22,6 +22,7 @@ var (
 
 type ChecklistStore interface {
 	Ensure(context.Context, string) (json.RawMessage, error)
+	FindForProperty(context.Context, string) (json.RawMessage, error)
 	AddItem(context.Context, string, model.ChecklistItemCreateInput) (json.RawMessage, error)
 	UpdateItem(context.Context, string, model.ChecklistItemUpdateInput) (json.RawMessage, error)
 }
@@ -32,6 +33,20 @@ type ChecklistRepository struct {
 
 func NewChecklistRepository(pool *pgxpool.Pool) *ChecklistRepository {
 	return &ChecklistRepository{pool: pool}
+}
+
+func (r *ChecklistRepository) FindForProperty(ctx context.Context, propertyID string) (json.RawMessage, error) {
+	if err := requireProperty(ctx, r.pool, propertyID); err != nil {
+		return nil, err
+	}
+	raw, err := checklistJSON(ctx, r.pool, propertyID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return json.RawMessage("null"), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return withChecklistProgress(raw)
 }
 
 func (r *ChecklistRepository) Ensure(ctx context.Context, propertyID string) (json.RawMessage, error) {

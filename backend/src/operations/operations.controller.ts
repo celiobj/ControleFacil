@@ -17,6 +17,7 @@ import { IsEnum } from "class-validator";
 import { Request } from "express";
 import { JwtGuard } from "../auth/jwt.guard";
 import { OperationsService } from "./operations.service";
+import { CreateAuctionDto, CreateExpenseDto, CreateRenovationDto, CreateSaleDto } from "./operations.dto";
 
 type AuthenticatedRequest = Request & { user?: { sub?: string } };
 
@@ -36,7 +37,7 @@ export class OperationsController {
   @Get("expenses") expenses(@Query("propertyId") propertyId?: string) {
     return this.service.listExpenses(propertyId);
   }
-  @Post("expenses") expense(@Body() body: any) {
+  @Post("expenses") expense(@Body() body: CreateExpenseDto) {
     return this.service.createExpense(body);
   }
   @Patch("expenses/:id/status") updateExpenseStatus(
@@ -51,14 +52,14 @@ export class OperationsController {
   @Get("renovations") renovations(@Query("propertyId") propertyId?: string) {
     return this.service.listRenovations(propertyId);
   }
-  @Post("renovations") renovation(@Body() body: any) {
+  @Post("renovations") renovation(@Body() body: CreateRenovationDto) {
     return this.service.createRenovation(body);
   }
   @Get("auctions") auctions() {
     return this.service.listAuctions();
   }
   @Post("auctions") auction(
-    @Body() body: any,
+    @Body() body: CreateAuctionDto,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.service.createAuction(body, request.user?.sub);
@@ -67,7 +68,7 @@ export class OperationsController {
     return this.service.listSales();
   }
   @Post("sales") sale(
-    @Body() body: any,
+    @Body() body: CreateSaleDto,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.service.createSale(body, request.user?.sub);

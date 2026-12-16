@@ -165,16 +165,12 @@ func decodeScenarioAmount(fields map[string]json.RawMessage, name string, destin
 		if err := json.Unmarshal(raw, &text); err != nil {
 			return []string{name + " must be a number conforming to the specified constraints"}
 		}
-		if text != "" {
-			parsed, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
-			if err != nil {
-				return []string{name + " must be a number conforming to the specified constraints"}
-			}
-			value = parsed
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
+		if err != nil {
+			return []string{name + " must be a number conforming to the specified constraints"}
 		}
-	} else if trimmed == "true" {
-		value = 1
-	} else if trimmed != "false" {
+		value = parsed
+	} else {
 		var number json.Number
 		if err := json.Unmarshal(raw, &number); err != nil {
 			return []string{name + " must be a number conforming to the specified constraints"}

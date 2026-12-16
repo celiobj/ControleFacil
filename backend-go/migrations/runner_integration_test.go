@@ -215,7 +215,7 @@ func verifyUserPersistence(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 			t.Errorf("remove integration-test user: %v", err)
 		}
 	})
-	if created.Role != "INVESTIDOR" || !created.Active {
+	if created.Role != "INVESTIDOR" || !created.Active || created.SessionVersion != 1 {
 		t.Fatalf("unexpected database defaults for created user: role=%q active=%t", created.Role, created.Active)
 	}
 
@@ -232,11 +232,21 @@ func verifyUserPersistence(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	role := "ADMIN"
 	active := false
 	hash := "updated-integration-only-hash"
-	updated, err := users.Update(ctx, repository.UpdateUserParams{
-		ID: created.ID, Name: &name, Role: &role, Active: &active, PasswordHash: &hash,
-	})
-	if err != nil {
-		t.Fatalf("update user in migrated schema: %v", err)
+	updated, err := users.Update(ctx, repository.UpdateUserParams{ID: created.ID, Name: &name})
+	if err != nil || updated.SessionVersion != 1 {
+		t.Fatalf("name change must preserve the session version: version=%d err=%v", updated.SessionVersion, err)
+	}
+	updated, err = users.Update(ctx, repository.UpdateUserParams{ID: created.ID, PasswordHash: &hash})
+	if err != nil || updated.SessionVersion != 2 {
+		t.Fatalf("password change must increment the session version: version=%d err=%v", updated.SessionVersion, err)
+	}
+	updated, err = users.Update(ctx, repository.UpdateUserParams{ID: created.ID, Role: &role})
+	if err != nil || updated.SessionVersion != 3 {
+		t.Fatalf("role change must increment the session version: version=%d err=%v", updated.SessionVersion, err)
+	}
+	updated, err = users.Update(ctx, repository.UpdateUserParams{ID: created.ID, Active: &active})
+	if err != nil || updated.SessionVersion != 4 {
+		t.Fatalf("deactivation must increment the session version: version=%d err=%v", updated.SessionVersion, err)
 	}
 	if updated.Name != name || updated.Role != role || updated.Active {
 		t.Fatalf("unexpected updated user: %+v", updated)
@@ -343,6 +353,12 @@ func verifyPropertyPersistence(t *testing.T, ctx context.Context, pool *pgxpool.
 			t.Fatalf("decode operations property: %v", err)
 		}
 		propertyID, _ := propertyFields["id"].(string)
+		injected, err := properties.List(ctx, model.PropertyFilters{
+			City: "' OR 1=1 --", Page: 1, Limit: 20,
+		})
+		if err != nil || len(injected.Data) != 0 || injected.Meta.Total != 0 {
+			t.Fatalf("SQL-like city filter changed query semantics: total=%d err=%v", injected.Meta.Total, err)
+		}
 		t.Cleanup(func() {
 			cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()

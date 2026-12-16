@@ -3,21 +3,28 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
 
 type Config struct {
-	Environment   string
-	Host          string
-	Port          int
-	DatabaseURL   string
-	JWTSecret     string
-	UploadDir     string
-	MigrationsDir string
+	Environment                     string
+	Host                            string
+	Port                            int
+	DatabaseURL                     string
+	JWTSecret                       string
+	UploadDir                       string
+	MigrationsDir                   string
+	AuthRegistrationEnabled         bool
+	ExpiredNegotiationWorkerEnabled bool
+	AdditionalCORSOrigins           []string
+	TrustedProxies                  []string
 }
 
 func Load() (Config, error) {
@@ -35,7 +42,7 @@ func Load() (Config, error) {
 		}
 	}
 	if environment == "" {
-		environment = "prd"
+		return Config{}, errors.New("APP_ENV must be explicitly configured")
 	}
 	if environment != "prd" && environment != "hml" && environment != "local" {
 		return Config{}, fmt.Errorf("APP_ENV must be prd, hml or local")
@@ -63,20 +70,83 @@ func Load() (Config, error) {
 		return Config{}, errors.New("DATABASE_URL must be configured")
 	}
 
+	authRegistrationEnabled, err := envBool("AUTH_REGISTRATION_ENABLED", false)
+	if err != nil {
+		return Config{}, err
+	}
+	expiredNegotiationWorkerEnabled, err := envBool("EXPIRED_NEGOTIATION_WORKER_ENABLED", false)
+	if err != nil {
+		return Config{}, err
+	}
+	additionalCORSOrigins, err := corsOrigins(environment, os.Getenv("CORS_ADDITIONAL_ORIGINS"))
+	if err != nil {
+		return Config{}, err
+	}
+	trustedProxies, err := parseTrustedProxies(os.Getenv("TRUSTED_PROXIES"))
+	if err != nil {
+		return Config{}, err
+	}
+
 	migrationsDir, err := findMigrationsDir()
 	if err != nil {
 		return Config{}, err
 	}
 
 	return Config{
-		Environment:   environment,
-		Host:          envOr("GO_HOST", "127.0.0.1"),
-		Port:          port,
-		DatabaseURL:   databaseURL,
-		JWTSecret:     os.Getenv("JWT_SECRET"),
-		UploadDir:     envOr("UPLOAD_DIR", "uploads"),
-		MigrationsDir: migrationsDir,
+		Environment:                     environment,
+		Host:                            envOr("GO_HOST", "127.0.0.1"),
+		Port:                            port,
+		DatabaseURL:                     databaseURL,
+		JWTSecret:                       os.Getenv("JWT_SECRET"),
+		UploadDir:                       envOr("UPLOAD_DIR", "uploads"),
+		MigrationsDir:                   migrationsDir,
+		AuthRegistrationEnabled:         authRegistrationEnabled,
+		ExpiredNegotiationWorkerEnabled: expiredNegotiationWorkerEnabled,
+		AdditionalCORSOrigins:           additionalCORSOrigins,
+		TrustedProxies:                  trustedProxies,
 	}, nil
+}
+
+func parseTrustedProxies(value string) ([]string, error) {
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	var proxies []string
+	for _, entry := range strings.Split(value, ",") {
+		proxy := strings.TrimSpace(entry)
+		if net.ParseIP(proxy) == nil {
+			_, network, err := net.ParseCIDR(proxy)
+			if err != nil {
+				return nil, fmt.Errorf("invalid TRUSTED_PROXIES entry %q", proxy)
+			}
+			ones, _ := network.Mask.Size()
+			if ones == 0 {
+				return nil, errors.New("TRUSTED_PROXIES must not trust all addresses")
+			}
+		}
+		proxies = append(proxies, proxy)
+	}
+	return proxies, nil
+}
+
+func corsOrigins(environment, value string) ([]string, error) {
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	if environment != "local" {
+		return nil, errors.New("CORS_ADDITIONAL_ORIGINS is allowed only in local environment")
+	}
+	var origins []string
+	for _, entry := range strings.Split(value, ",") {
+		origin := strings.TrimSpace(entry)
+		parsed, err := url.Parse(origin)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
+			parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return nil, fmt.Errorf("invalid CORS origin %q", origin)
+		}
+		origins = append(origins, origin)
+	}
+	return origins, nil
 }
 
 func environmentFromFile(path string) (string, error) {
@@ -157,6 +227,18 @@ func envInt(name string, fallback int) (int, error) {
 	parsed, err := strconv.Atoi(value)
 	if err != nil {
 		return 0, fmt.Errorf("%s must be an integer: %w", name, err)
+	}
+	return parsed, nil
+}
+
+func envBool(name string, fallback bool) (bool, error) {
+	value := os.Getenv(name)
+	if value == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, fmt.Errorf("%s must be a boolean: %w", name, err)
 	}
 	return parsed, nil
 }

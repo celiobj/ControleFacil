@@ -86,7 +86,13 @@ func NewChecklistsHandler(checklists repository.ChecklistStore) *ChecklistsHandl
 }
 
 func (h *ChecklistsHandler) Ensure(c *gin.Context) {
-	result, err := h.checklists.Ensure(c.Request.Context(), c.Param("id"))
+	var result json.RawMessage
+	var err error
+	if c.GetString("currentUserRole") == "CONSULTA" {
+		result, err = h.checklists.FindForProperty(c.Request.Context(), c.Param("id"))
+	} else {
+		result, err = h.checklists.Ensure(c.Request.Context(), c.Param("id"))
+	}
 	if err != nil {
 		writePhase8Error(c, err, repository.ErrPropertyNotFound, "Imóvel não encontrado")
 		return

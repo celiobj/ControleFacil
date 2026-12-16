@@ -57,7 +57,7 @@ func main() {
 	regularization := repository.NewRegularizationRepository(postgres.Pool)
 	possession := repository.NewPossessionRepository(postgres.Pool)
 	tokens := security.NewJWTManager(cfg.JWTSecret)
-	go runExpiredNegotiationWorker(context.Background(), properties)
+	startExpiredNegotiationWorker(context.Background(), properties, cfg.ExpiredNegotiationWorkerEnabled)
 	server := &http.Server{
 		Addr: fmt.Sprintf("%s:%d", cfg.Host, cfg.Port),
 		Handler: handler.NewRouterWithStores(users, tokens, handler.RouteStores{
@@ -65,6 +65,11 @@ func main() {
 			Expenses: expenses, Renovations: renovations, Sales: sales,
 			Financial: financials, Scenarios: scenarios, Reports: reports, Documents: documentService,
 			Events: events, Checklists: checklists, Regularization: regularization, Possession: possession,
+		}, handler.RouterOptions{
+			PublicRegistrationEnabled: cfg.AuthRegistrationEnabled,
+			AdditionalCORSOrigins:     cfg.AdditionalCORSOrigins,
+			Production:                cfg.Environment == "prd",
+			TrustedProxies:            cfg.TrustedProxies,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -95,7 +100,19 @@ func main() {
 	}
 }
 
-func runExpiredNegotiationWorker(ctx context.Context, properties repository.PropertyStore) {
+type negotiationCanceller interface {
+	CancelExpiredNegotiations(context.Context) (int64, error)
+}
+
+func startExpiredNegotiationWorker(ctx context.Context, properties negotiationCanceller, enabled bool) bool {
+	if !enabled {
+		return false
+	}
+	go runExpiredNegotiationWorker(ctx, properties)
+	return true
+}
+
+func runExpiredNegotiationWorker(ctx context.Context, properties negotiationCanceller) {
 	run := func() {
 		count, err := properties.CancelExpiredNegotiations(ctx)
 		if err != nil {
