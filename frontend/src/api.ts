@@ -36,7 +36,7 @@ export const canWrite = () => {
   return role === "ADMIN" || role === "INVESTIDOR";
 };
 const apiUrl = (environment: AppEnvironment) =>
-  resolveApiBaseUrl("development", undefined, window.location.hostname, environment);
+  resolveApiBaseUrl(import.meta.env.MODE, undefined, window.location.hostname, environment);
 
 export const api = axios.create({
   baseURL: apiUrl(getEnvironment()),
