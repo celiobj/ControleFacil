@@ -1,4 +1,6 @@
-.mobile-nav {
+.mobile-nav,
+.mobile-menu-backdrop,
+.mobile-menu {
   display: none;
 }
 
@@ -110,6 +112,83 @@
     min-width: 680px;
   }
 
+  .property-search + table,
+  .expense-list table {
+    display: block;
+    min-width: 0;
+  }
+
+  .property-search + table thead,
+  .expense-list thead {
+    display: none;
+  }
+
+  .property-search + table tbody,
+  .expense-list tbody {
+    display: grid;
+    gap: 12px;
+  }
+
+  .property-search + table tr,
+  .expense-list tr {
+    display: grid;
+    gap: 2px;
+    padding: 14px;
+    border: 1px solid #e1e6df;
+    border-radius: 8px;
+    background: #fbfcfa;
+  }
+
+  .property-search + table td,
+  .expense-list td {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 0;
+    border: 0;
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+
+  .property-search + table td::before,
+  .expense-list td::before {
+    flex-shrink: 0;
+    color: #74837c;
+    font: 600 12px 'DM Sans', sans-serif;
+  }
+
+  .property-search + table td:nth-child(1)::before { content: 'Código'; }
+  .property-search + table td:nth-child(2)::before { content: 'Imóvel'; }
+  .property-search + table td:nth-child(3)::before { content: 'Localização'; }
+  .property-search + table td:nth-child(4)::before { content: 'Tipo'; }
+  .property-search + table td:nth-child(5)::before { content: 'Status'; }
+  .property-search + table td:nth-child(6)::before { content: 'Ações'; }
+  .expense-list td:nth-child(1)::before { content: 'Data'; }
+  .expense-list td:nth-child(2)::before { content: 'Imóvel'; }
+  .expense-list td:nth-child(3)::before { content: 'Categoria'; }
+  .expense-list td:nth-child(4)::before { content: 'Grupo'; }
+  .expense-list td:nth-child(5)::before { content: 'Descrição'; }
+  .expense-list td:nth-child(6)::before { content: 'Empreiteira'; }
+  .expense-list td:nth-child(7)::before { content: 'Valor'; }
+  .expense-list td:nth-child(8)::before { content: 'Situação'; }
+  .expense-list td:nth-child(9)::before { content: 'Ações'; }
+
+  .property-search + table .row-actions {
+    justify-content: flex-end;
+  }
+
+  .property-search + table .table-action,
+  .expense-list select,
+  .expense-list button {
+    min-height: 44px;
+  }
+
+  .expense-list .secondary {
+    margin-top: 0;
+  }
+
   .detail-tabs,
   .operation-tabs {
     max-width: 100%;
@@ -200,6 +279,7 @@
 
   .mobile-menu-backdrop {
     position: fixed;
+    display: block;
     z-index: 45;
     inset: 0;
     border: 0;

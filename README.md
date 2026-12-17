@@ -22,7 +22,7 @@ npm run prisma:migrate --prefix backend
 npm run prisma:seed --prefix backend
 ```
 
-O seed exige `SEED_ADMIN_PASSWORD` no ambiente e cria `admin@admin.com` com essa senha de bootstrap. Nao versione valores de ambiente; troque a senha após o primeiro acesso.
+O seed cria `admin@admin.com` com senha `Admin@123`. Troque a senha após o primeiro acesso.
 
 ## Execução
 
@@ -34,6 +34,16 @@ npm run dev --prefix frontend
 Frontend: http://localhost:5173  
 API: http://localhost:3000  
 Swagger: http://localhost:3000/docs
+
+Para experimentar sem banco de dados, acesse o frontend com `demo@demo.com` e
+senha `demo`. Os dados são fictícios e ficam somente na sessão do navegador;
+ao sair, são descartados.
+
+Em telas pequenas, a navegação inferior dá acesso a imóveis, despesas e saída.
+As listas de imóveis e despesas são exibidas em cartões, mantendo as ações disponíveis.
+Para acesso por outro dispositivo, use o endereço da máquina na rede e configure
+explicitamente a origem permitida no CORS da API; `localhost` no celular aponta
+para o próprio celular.
 
 ## Ambientes locais
 

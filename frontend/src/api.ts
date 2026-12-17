@@ -1,6 +1,7 @@
 import axios from "axios";
-import { resolveApiBaseUrl } from "./api-base-url.js";
 import { roleFromToken } from "./auth-role.js";
+import { resolveApiBaseUrl } from "./api-base-url.js";
+import { clearDemoData, demoAdapter } from "./demo-api";
 
 export type AppEnvironment = "hml" | "prd";
 export const environmentConfig: Record<
@@ -11,61 +12,49 @@ export const environmentConfig: Record<
   prd: { label: "Produção", apiUrl: "http://localhost:3000" },
 };
 
-export const isPhase10Test = import.meta.env.MODE === "phase10";
-export const isVps = import.meta.env.MODE === "vps";
-export const isFixedEnvironment = isPhase10Test || isVps;
-const phase10ApiTarget = import.meta.env.VITE_PHASE10_API_TARGET;
-const phase10ApiLabel =
-  phase10ApiTarget === "nestjs" ? "NestJS" : phase10ApiTarget === "go" ? "Go" : "";
-
 export const getEnvironment = (): AppEnvironment =>
-  isFixedEnvironment
-    ? "prd"
-    : (localStorage.getItem("environment") as AppEnvironment) || "prd";
-export const setEnvironment = (environment: AppEnvironment) => {
-  if (!isFixedEnvironment) localStorage.setItem("environment", environment);
-};
+  (localStorage.getItem("environment") as AppEnvironment) || "prd";
+export const setEnvironment = (environment: AppEnvironment) =>
+  localStorage.setItem("environment", environment);
 export const getTokenKey = (environment = getEnvironment()) =>
-  isPhase10Test
-    ? `token_phase10_${phase10ApiTarget}`
-    : isVps
-      ? "token_vps"
-      : `token_${environment}`;
-export const getUserRole = () => roleFromToken(localStorage.getItem(getTokenKey()));
+  `token_${environment}`;
+const demoSessionKey = "controle_facil_demo_session";
+export const isDemoSession = () => sessionStorage.getItem(demoSessionKey) === "active";
+export const startDemoSession = () => {
+  clearDemoData();
+  localStorage.removeItem(getTokenKey());
+  sessionStorage.setItem(demoSessionKey, "active");
+};
+export const endDemoSession = () => {
+  clearDemoData();
+  sessionStorage.removeItem(demoSessionKey);
+};
+export const getUserRole = () =>
+  isDemoSession() ? "ADMIN" : roleFromToken(localStorage.getItem(getTokenKey()));
 export const canWrite = () => {
   const role = getUserRole();
   return role === "ADMIN" || role === "INVESTIDOR";
 };
-export const getEnvironmentLabel = (environment = getEnvironment()) =>
-  isPhase10Test
-    ? `Teste local — API ${phase10ApiLabel}`
-    : isVps
-      ? "Produção"
-      : environmentConfig[environment].label;
+const apiUrl = (environment: AppEnvironment) =>
+  resolveApiBaseUrl("development", undefined, window.location.hostname, environment);
 
-const apiHost = window.location.hostname;
 export const api = axios.create({
-  baseURL: resolveApiBaseUrl(
-    import.meta.env.MODE,
-    phase10ApiTarget,
-    apiHost,
-    getEnvironment(),
-  ),
+  baseURL: apiUrl(getEnvironment()),
 });
 api.interceptors.request.use((config) => {
+  if (isDemoSession()) {
+    config.adapter = demoAdapter;
+    delete config.headers.Authorization;
+    return config;
+  }
   const environment = getEnvironment();
-  config.baseURL = resolveApiBaseUrl(
-    import.meta.env.MODE,
-    phase10ApiTarget,
-    apiHost,
-    environment,
-  );
+  config.baseURL = apiUrl(environment);
   const token = localStorage.getItem(getTokenKey(environment));
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 api.interceptors.response.use(undefined, (error) => {
-  if (error.response?.status === 401) {
+  if (!isDemoSession() && error.response?.status === 401) {
     localStorage.removeItem(getTokenKey());
     if (window.location.pathname !== "/login") window.location.assign("/login");
   }
@@ -80,25 +69,4 @@ export type Property = {
   status: string;
   type: string;
   createdAt: string;
-  negotiationDeadline?: string | null;
-};
-
-export type CaixaPropertyImport = {
-  title: string;
-  type: string;
-  negotiationType: string;
-  negotiationDeadline: string;
-  address: string;
-  number: string;
-  complement: string;
-  neighborhood: string;
-  city: string;
-  state: string;
-  zipCode: string;
-  totalArea: string;
-  builtArea: string;
-  registryNumber: string;
-  description: string;
-  status: string;
-  notes: string;
 };
