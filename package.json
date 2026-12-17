@@ -5,7 +5,7 @@
     "install:all": "npm install --prefix backend && npm install --prefix frontend",
     "dev": "concurrently \"npm run start:dev --prefix backend\" \"npm run dev --prefix frontend\"",
     "build": "node scripts/clean-build.js && npm run build --prefix frontend && npm run build --prefix backend && node scripts/copy-frontend.js",
-    "test": "node --test frontend/src/api-base-url.test.js && npm test --prefix backend",
+    "test": "node --test frontend/src/api-base-url.test.js frontend/src/demo-session.test.js && npm test --prefix backend",
     "format": "prettier --write ."
   },
   "devDependencies": {

@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createServer } from "vite";
 
 globalThis.window = { location: { hostname: "localhost", pathname: "/" } };
+globalThis.sessionStorage = { getItem: () => null };
 let role = "CONSULTA";
 globalThis.localStorage = {
   getItem: (key) => key === "token_prd"
@@ -120,5 +121,20 @@ test("ADMIN and INVESTIDOR retain partner write controls", async () => {
     assert.match(html, />Editar</);
     assert.match(html, />Excluir</);
   }
+  role = "CONSULTA";
+});
+
+test("mobile navigation exposes properties, expenses and logout, with writable property actions", async () => {
+  role = "ADMIN";
+  const App = await load("App");
+  const html = render(React.createElement(App), [
+    [["properties"], { data: [{ id: "p1", code: "CF-1", title: "Imóvel teste", city: "Cidade", neighborhood: "Centro", status: "EM_ANALISE", type: "CASA" }] }],
+  ], "/properties");
+  assert.match(html, /aria-label="Navegação mobile"/);
+  assert.match(html, /href="\/operations\/expenses"/);
+  assert.match(html, />Sair<\/button>/);
+  assert.match(html, /Novo imóvel/);
+  assert.match(html, />Editar<\/button>/);
+  assert.match(html, />Excluir<\/button>/);
   role = "CONSULTA";
 });

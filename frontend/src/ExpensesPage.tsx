@@ -37,7 +37,7 @@ export default function ExpensesPage() {
   const queryClient = useQueryClient();
   const [form, setForm] = useState(initialForm);
   const [feedback, setFeedback] = useState("");
-  const { data: propertiesData } = useQuery({
+  const { data: propertiesData, isError: propertiesError } = useQuery({
     queryKey: ["properties"],
     queryFn: async () => (await api.get("/properties?limit=100")).data,
   });
@@ -51,7 +51,7 @@ export default function ExpensesPage() {
       (await api.get(`/renovations?propertyId=${form.propertyId}`)).data,
     enabled: Boolean(form.propertyId),
   });
-  const { data: expenses = [], isLoading } = useQuery({
+  const { data: expenses = [], isLoading, isError: expensesError } = useQuery({
     queryKey: ["expenses"],
     queryFn: async () => (await api.get("/expenses")).data,
   });
@@ -133,6 +133,10 @@ export default function ExpensesPage() {
     setFeedback("");
     mutation.mutate();
   };
+
+  if (propertiesError || expensesError) {
+    return <p className="error" role="alert">Não foi possível carregar os imóveis e as despesas. Tente novamente.</p>;
+  }
 
   return (
     <>
@@ -292,7 +296,7 @@ export default function ExpensesPage() {
           </button>
         </div>
       </form>}
-      <div className="panel table-panel">
+      <div className="panel table-panel expense-list">
         <div className="panel-title">
           <h3>Despesas registradas</h3>
           <span>{visibleExpenses.length} lançamentos</span>
